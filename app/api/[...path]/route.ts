@@ -1,4 +1,4 @@
-// Every API call is served by the Node + MongoDB service in server/.
+// Every API call is served by the Node + MongoDB service in goocart-backend/.
 //
 // MongoDB cannot run on the Cloudflare Workers runtime this app previously
 // deployed to (the Atlas Data API was retired in September 2025, and the
@@ -18,7 +18,10 @@ function apiBase(): string {
 
   const value = (configured || DEFAULT_API).replace(/\/$/, "");
   const parsed = new URL(value);
-  const isLocal = ["localhost", "127.0.0.1", "0.0.0.0"].includes(parsed.hostname) || parsed.hostname.startsWith("192.168.") || parsed.hostname.startsWith("10.");
+  const isLocal =
+    ["localhost", "127.0.0.1", "0.0.0.0"].includes(parsed.hostname) ||
+    parsed.hostname.startsWith("192.168.") ||
+    parsed.hostname.startsWith("10.");
   if (process.env.NODE_ENV === "production" && isLocal) {
     throw new Error("GOOCART_API_URL must be a deployed production API URL, not a local/development address.");
   }
@@ -38,12 +41,19 @@ async function forward(request: Request): Promise<Response> {
   }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const contentType = request.headers.get("content-type") ?? "";
+  // Multipart (banner S3 upload) must keep the binary body + boundary; JSON
+  // can stay as text. Converting FormData to text breaks multer.
+  let body: BodyInit | undefined;
+  if (hasBody) {
+    body = contentType.includes("multipart/form-data") ? await request.arrayBuffer() : await request.text();
+  }
 
   try {
     const upstream = await fetch(target, {
       method: request.method,
       headers,
-      body: hasBody ? await request.text() : undefined,
+      body,
     });
 
     const responseHeaders = new Headers({ "content-type": upstream.headers.get("content-type") ?? "application/json" });
@@ -57,7 +67,7 @@ async function forward(request: Request): Promise<Response> {
         success: false,
         error: {
           code: "API_UNREACHABLE",
-          message: `Could not reach the Goocart API at ${apiBase()}. Start it with: cd server && npm run dev`,
+          message: `Could not reach the Goocart API at ${apiBase()}. Start it with: cd goocart-backend && npm run dev`,
         },
       },
       { status: 503 },
