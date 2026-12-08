@@ -719,6 +719,107 @@ button:disabled {
   font-size: 9px;
 }
 
+/* ---------- Data table (partners / directories) ---------- */
+.data-table-wrap {
+  width: 100%;
+  margin-top: 22px;
+  overflow-x: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 980px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid #f0efed;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.data-table thead th {
+  background: #faf9f7;
+  color: #999;
+  font-size: 7px;
+  letter-spacing: .1em;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.data-table tbody tr:last-child td { border-bottom: 0; }
+.data-table tbody tr:hover td { background: #fcfcfb; }
+
+.data-table-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 160px;
+}
+
+.data-table-person > i {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #fff0e8;
+  color: var(--o);
+  font-style: normal;
+  font-weight: 900;
+  flex: 0 0 auto;
+}
+
+.data-table-person .vendor-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+
+.data-table-person b {
+  font-size: 11px;
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.data-table-id {
+  font-size: 9px;
+  color: var(--muted);
+  background: #f7f6f4;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.data-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.data-table-actions .secondary {
+  padding: 7px 10px;
+  font-size: 9px;
+}
+
+.data-table-edit-row td {
+  background: #faf9f7;
+  white-space: normal;
+  padding: 10px 14px 16px;
+}
+
+.data-table-edit-row .auth-form.inline-form {
+  margin: 0;
+}
+
 /* ---------- Ops table ---------- */
 .ops-table {
   width: 100%;
@@ -786,12 +887,64 @@ button:disabled {
   color: #a93636;
 }
 
+/* ---------- Phone order form ---------- */
+.phone-order-form {
+  margin-bottom: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  background: #fff;
+}
+.phone-order-form .catalog-level { margin-top: 8px; }
+
+/* ---------- Catalog hierarchy ---------- */
+.catalog-level { margin-bottom: 18px; }
+.catalog-level-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.catalog-level-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+}
+.catalog-level-head small {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.catalog-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.catalog-chip {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.catalog-chip:hover { border-color: var(--o); color: var(--o); }
+.catalog-chip.active {
+  background: var(--o);
+  border-color: var(--o);
+  color: #fff;
+}
+
 /* ---------- Inventory list ---------- */
 .inventory-list { display: grid; gap: 8px; }
 
 .inventory-list article {
   display: grid;
-  grid-template-columns: auto minmax(180px, 1fr) auto auto;
+  grid-template-columns: auto minmax(160px, 1fr) auto auto auto;
   align-items: center;
   gap: 13px;
   background: #fff;
@@ -940,7 +1093,8 @@ button:disabled {
 
   .inventory-list article { grid-template-columns: auto 1fr; }
   .inventory-list article > b,
-  .inventory-list article > .qty { grid-column: 2; }
+  .inventory-list article > .qty,
+  .inventory-list article > .row-actions { grid-column: 2; }
 
   .stat-list { grid-template-columns: 1fr; }
   .workspace-page { padding: 25px 0; }
