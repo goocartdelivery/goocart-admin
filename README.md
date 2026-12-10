@@ -16,7 +16,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). In production, the admin console is served at the root of its dedicated hostname (for example, `https://admin.example.com/`).
 
 ## API proxy
 

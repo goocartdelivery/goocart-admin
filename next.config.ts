@@ -9,8 +9,8 @@ const nextConfig: NextConfig = {
   ...(staticExport
     ? {
         output: "export" as const,
-        // Objects live under s3://goocart-bucket/admin/ and are served at /admin/
-        basePath: "/admin",
+        // The admin app is served from the root of its dedicated hostname.
+        // Keep static assets rooted at / so admin.example.com/ works.
       }
     : {}),
   // next/image optimizer is unavailable on S3 static hosting.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a static export suitable for S3. CloudFront should proxy /api/* to the
+# Build a static export for the root of the admin hostname. CloudFront should proxy /api/* to the
 # Goocart backend so browser cookies stay same-origin.
 set -euo pipefail
 cd "$(dirname "$0")/.."
