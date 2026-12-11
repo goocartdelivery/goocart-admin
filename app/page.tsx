@@ -1758,13 +1758,14 @@ type AdminPricingSettings = { deliveryFee:number; platformFee:number; taxRatePer
 type AdminCoupon = { id:string; code:string; title:string; description:string; type:"PERCENT"|"FLAT"|"FREE_DELIVERY"; value:number; minOrder:number; maxDiscount:number|null; active:boolean; targetRestaurantIds:string[]; targetFoodItemIds:string[]; showOnHome:boolean };
 type AdminServicePricing = { service:"Bike Taxi"|"Parcel"; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
 type BannerServiceKey = "FOOD"|"GROCERY"|"VEGETABLES"|"MART"|"MEDICINE"|"BIKE_TAXI"|"PARCEL";
-type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FREE_DELIVERY"|"BUY_X_GET_Y";
+type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FIXED_PRICE"|"FREE_DELIVERY"|"BUY_X_GET_Y";
 type AdminBanner = { id:string; service:BannerServiceKey; imageUrl:string; title:string; subtitle:string; linkType:"NONE"|"RESTAURANT"|"SERVICE"|"PRODUCTS"; linkTargetId:string|null; productIds?:string[]; dealType?:BannerDealType; dealValue?:number; buyQty?:number; getQty?:number; dealLabel?:string; maxCustomers?:number; claimsCount?:number; remainingCustomers?:number|null; endsAt?:string|null; offerOpen?:boolean; active:boolean; sortOrder:number };
 const BANNER_DEAL_PRESETS:{value:string;label:string;dealType:BannerDealType;dealValue?:number;buyQty?:number;getQty?:number}[] = [
   {value:"NONE",label:"No extra discount (items only)",dealType:"NONE"},
   {value:"FREE_DELIVERY",label:"Free delivery",dealType:"FREE_DELIVERY"},
   {value:"PERCENT_OFF",label:"Percentage off (set % below)",dealType:"PERCENT_OFF",dealValue:10},
   {value:"FLAT_OFF",label:"Flat ₹ off (set amount below)",dealType:"FLAT_OFF",dealValue:50},
+  {value:"FIXED_PRICE",label:"Fixed total for a 15-item combo",dealType:"FIXED_PRICE",dealValue:300,buyQty:15},
   {value:"B1G1",label:"Buy 1 Get 1",dealType:"BUY_X_GET_Y",buyQty:1,getQty:1},
   {value:"B2G1",label:"Buy 2 Get 1",dealType:"BUY_X_GET_Y",buyQty:2,getQty:1},
   {value:"CUSTOM_BXGY",label:"Custom Buy X Get Y",dealType:"BUY_X_GET_Y",buyQty:3,getQty:1},
@@ -1774,6 +1775,7 @@ function bannerDealPresetValue(b?:AdminBanner):string{
   if(b.dealType==="FREE_DELIVERY")return "FREE_DELIVERY";
   if(b.dealType==="PERCENT_OFF")return "PERCENT_OFF";
   if(b.dealType==="FLAT_OFF")return "FLAT_OFF";
+  if(b.dealType==="FIXED_PRICE")return "FIXED_PRICE";
   if(b.dealType==="BUY_X_GET_Y"&&b.buyQty===1&&b.getQty===1)return "B1G1";
   if(b.dealType==="BUY_X_GET_Y"&&b.buyQty===2&&b.getQty===1)return "B2G1";
   if(b.dealType==="BUY_X_GET_Y")return "CUSTOM_BXGY";
@@ -2024,7 +2026,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       ...current,
       dealPreset:preset.value,
       dealType:preset.dealType,
-      dealValue:String(preset.dealValue??(preset.dealType==="PERCENT_OFF"?10:preset.dealType==="FLAT_OFF"?50:0)),
+    dealValue:String(preset.dealValue??(preset.dealType==="PERCENT_OFF"?10:preset.dealType==="FLAT_OFF"?50:0)),
       buyQty:String(preset.buyQty??1),
       getQty:String(preset.getQty??1),
     }));
@@ -2036,7 +2038,8 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     (form.linkType!=="RESTAURANT" || form.linkTargetId.trim()) &&
     (form.linkType!=="SERVICE" || form.linkTargetId.trim()) &&
     (form.linkType!=="PRODUCTS" || form.dealType!=="PERCENT_OFF" || (Number(form.dealValue)>0 && Number(form.dealValue)<=100)) &&
-    (form.linkType!=="PRODUCTS" || form.dealType!=="FLAT_OFF" || Number(form.dealValue)>0),
+    (form.linkType!=="PRODUCTS" || form.dealType!=="FLAT_OFF" || Number(form.dealValue)>0) &&
+    (form.linkType!=="PRODUCTS" || form.dealType!=="FIXED_PRICE" || (form.service!=="FOOD" && form.productIds.length===15 && Number(form.dealValue)>0)),
   );
 
   const submit=async(e:React.FormEvent)=>{e.preventDefault();
@@ -2056,6 +2059,10 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     }
     if(form.linkType==="PRODUCTS"&&form.dealType==="FLAT_OFF"&&!(Number(form.dealValue)>0)){
       setError("Enter how much ₹ off this offer gives.");
+      return;
+    }
+    if(form.linkType==="PRODUCTS"&&form.dealType==="FIXED_PRICE"&&(form.service==="FOOD"||form.productIds.length!==15||!(Number(form.dealValue)>0))){
+      setError("A fixed-price combo needs exactly 15 selected store products and a combo total above ₹0.");
       return;
     }
     setBusy(true);setError("");
@@ -2124,6 +2131,12 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       {form.dealType==="FLAT_OFF"&&<label>Amount off (₹)
         <input type="number" min="1" value={form.dealValue} onChange={(e)=>setForm({...form,dealValue:e.target.value})} placeholder="50"/>
       </label>}
+      {form.dealType==="FIXED_PRICE"&&<>
+        <label>Fixed total for all 15 selected items (₹)
+          <input type="number" min="1" step="1" value={form.dealValue} onChange={(e)=>setForm({...form,dealValue:e.target.value})} placeholder="300"/>
+        </label>
+        <p className="muted-note">Customers must add one of each of the 15 selected store products. The checkout applies this fixed total to the combo.</p>
+      </>}
       {form.dealType==="BUY_X_GET_Y"&&form.dealPreset==="CUSTOM_BXGY"&&<>
         <label>Buy quantity<input type="number" min="1" max="20" value={form.buyQty} onChange={(e)=>setForm({...form,buyQty:e.target.value})}/></label>
         <label>Get free quantity<input type="number" min="1" max="20" value={form.getQty} onChange={(e)=>setForm({...form,getQty:e.target.value})}/></label>
