@@ -5,7 +5,7 @@ import Image from "next/image";
 
 type Service = "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel";
 type Product = { id:string; service:Service; vendor:string; name:string; description:string; image_url:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescription_required?:boolean; stock:number; rating:number; eta:string };
-type Order = { id:string; reference:string; service:Service; vendor:string; vendor_id:string; customer:string; customer_id:string; partner:string|null; partner_id:string|null; status:string; total:number; details:Record<string,unknown>; created_at:string; updated_at:string };
+type Order = { id:string; reference:string; service:Service; source?:"food"|"service"; vendor:string; vendor_id:string; customer:string; customer_id:string; partner:string|null; partner_id:string|null; status:string; total:number; details:Record<string,unknown>; created_at:string; updated_at:string };
 type Offer = { id:string;vendor_id:string;vendor:string;title:string;code:string;discount_percent:number;min_order:number;active:number;created_at:string;updated_at:string };
 type PlatformUser = { id:string;email:string;name:string;role:string;status:string;mustChangePassword?:boolean;created_at?:string };
 type PageMeta = { page:number; limit:number; total:number; hasMore:boolean };
@@ -15,23 +15,46 @@ type ErrorState = { code:string; message:string };
 type SnapshotQuery = { ordersPage?:number; productsPage?:number };
 
 const adminNav:string[] = ["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Telecallers","Customers","Catalog","Banners","Discounts & Pricing","Automation","Finance","Support","Reports","Settings"];
+function adminPageFromHash(){
+  if(typeof window==="undefined")return "Dashboard";
+  try{
+    const page=decodeURIComponent(window.location.hash.slice(1));
+    return adminNav.includes(page)?page:"Dashboard";
+  }catch{return "Dashboard";}
+}
 const telecallerNav:string[] = ["Orders","Live Orders"];
 const commerce:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat"];
 const allServices:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat","Bike Taxi","Parcel"];
 /** Catalog services shown in admin (Food menus live under Vendors). */
-const CATALOG_SERVICES:Service[] = ["Grocery","Vegetables","Mart","Medicine","Meat"];
-/** Subcategories aligned with customer HOME_RAW_CATEGORIES. Meat has none → products show directly. */
-const CATALOG_SUBCATEGORIES:Partial<Record<Service,[string,string][]>> = {
-  Grocery: [["dairy","Dairy & Milk"],["fruits","Fruits"],["vegetables","Vegetables"],["atta","Atta & Flour"],["rice","Rice & Grains"],["pulses","Pulses"],["oil","Cooking Oil"],["spices","Spices"],["snacks","Snacks"],["biscuits","Biscuits"],["beverages","Beverages"],["breakfast","Breakfast"],["bakery","Bakery"],["frozen","Frozen Foods"],["cleaning","Cleaning"],["personal","Personal Care"],["baby","Baby Care"],["pet","Pet Supplies"]],
-  Vegetables: [["leafy","Leafy Vegetables"],["root","Root Vegetables"],["fruits","Fresh Fruits"],["exotic","Exotic Vegetables"],["herbs","Herbs"],["organic","Organic Produce"]],
-  Mart: [["household","Household"],["personal","Personal Care"],["beauty","Beauty"],["cleaning","Cleaning"],["stationery","Stationery"],["electronics","Electronics"],["kitchen","Kitchen"],["homeEssentials","Home Essentials"],["baby","Baby Care"],["pet","Pet Supplies"]],
-  Medicine: [["prescription-medicines","Prescription"],["pain-relief","Pain Relief"],["cold-flu","Cold & Flu"],["vitamins-supplements","Vitamins"],["diabetes-care","Diabetes"],["personal-care","Personal Care"],["baby-care","Baby Care"],["first-aid","First Aid"],["healthcare-devices","Devices"]],
-  Meat: [],
-};
+const CATALOG_SERVICES:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat"];
 const money = (value:number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 const label = (value:string) => value.replaceAll("_"," ").toLowerCase().replace(/\b\w/g,(x)=>x.toUpperCase());
-const terminalStatuses=["DELIVERED","COMPLETED","CANCELLED_BY_ADMIN","VENDOR_REJECTED"];
-type CatalogProduct = { id:string; service:Service; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
+const terminalStatuses=["DELIVERED","COMPLETED","CANCELLED","CANCELLED_BY_CUSTOMER","CANCELLED_BY_ADMIN","VENDOR_REJECTED","AUTO_CANCELLED","EXPIRED"];
+type CatalogProduct = { id:string; service:string; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
+type CatalogCategory = { id:string|null; service:string; key:string; label:string; imageUrl:string|null; sortOrder?:number };
+type CatalogServiceCategory = { id:string|null; service?:string; key?:string; label?:string|null; imageUrl?:string|null; sortOrder?:number };
+type CatalogServiceChoice = { key:string; label:string };
+const catalogServiceKey=(category:CatalogServiceCategory)=>{
+  const raw=category.service??category.key??category.label??"";
+  const normalize=(value:string)=>value.trim().toLowerCase().replace(/[ _-]+/g,"");
+  return CATALOG_SERVICES.find((service)=>normalize(service)===normalize(raw))??raw;
+};
+const catalogCategoryLabel=(category:{label?:string|null;key?:string|null;service?:string|null})=>{
+  const raw=category.label?.trim()||category.key?.trim()||category.service?.trim();
+  return raw?raw.replace(/[_-]+/g," ").toLowerCase().replace(/\b\w/g,(c)=>c.toUpperCase()):"Unnamed category";
+};
+function catalogCategoryIcon(value:string){
+  const name=value.toLowerCase();
+  if(/vegetable|produce|leaf|greens/.test(name))return "🥬";
+  if(/medicine|pharmacy|health|tablet/.test(name))return "💊";
+  if(/meat|beef|fish|sea.?food/.test(name))return "🥩";
+  if(/baby|infant|child/.test(name))return "🍼";
+  if(/feminine|hygiene|personal care/.test(name))return "🌸";
+  if(/puja|pooja|worship/.test(name))return "🪔";
+  if(/grocery|atta|grain|rice|flour/.test(name))return "🛒";
+  if(/mart|store/.test(name))return "🧺";
+  return "📦";
+}
 
 function detail(order:Order,key:string,fallback="—"){const value=order.details[key];return typeof value==="string"||typeof value==="number"?String(value):fallback;}
 function orderSummary(order:Order){const items=Array.isArray(order.details.items)?order.details.items as {name?:string;qty?:number}[]:[];if(items.length)return items.map((x)=>`${x.qty||1}× ${x.name||"Item"}`).join(", ");return order.service==="Parcel"?detail(order,"packageType","Parcel"): `${detail(order,"distance","4.2")} km trip`;}
@@ -125,7 +148,9 @@ function useGoocart(){
       const res=await fetch(`/api/goocart?${params}`,{cache:"no-store"});
       const json=await res.json() as ApiResult;
       if(!json.success||!json.data){
-        const code=json.error?.code||"UNKNOWN";
+        // Backends may use different error codes for an expired session.
+        // Trust the HTTP status as well so a 401 always returns to sign-in.
+        const code=res.status===401?"AUTH_REQUIRED":json.error?.code||"UNKNOWN";
         if(code==="AUTH_REQUIRED") canPoll.current=false;
         setError({code,message:json.error?.message||"Unable to load Goocart"});
         return;
@@ -179,8 +204,15 @@ function AuthGate({onAuthenticated}:{onAuthenticated:()=>void}){
 
 function Shell({page,setPage,children,state,nav=adminNav,eyebrow="ADMIN PORTAL"}:{page:string;setPage:(x:string)=>void;children:React.ReactNode;state:Snapshot;nav?:string[];eyebrow?:string}){return <div className="workspace"><aside><Brand/><small>{eyebrow}</small><nav>{nav.map((x)=><button className={page===x?"active":""} onClick={()=>setPage(x)} key={x}><i>{x[0]}</i>{x}</button>)}</nav><div className="profile"><b>{state.actor.name.slice(0,2).toUpperCase()}</b><span>{state.actor.name}<small>{label(state.actor.role)}</small></span></div></aside><main><header><span><small>JANGAREDDIGUDEM • LIVE</small><h1>{page}</h1></span><div><button className="signout-link" onClick={()=>void logout()}>Sign out</button></div></header>{children}</main></div>}
 function Kpis({items}:{items:[string,string,string][]}){return <section className="kpis">{items.map((x)=><article key={x[1]}><small>{x[1]}</small><strong>{x[0]}</strong><em>{x[2]}</em></article>)}</section>}
-function OrdersTable({orders,act,busy}:{orders:Order[];act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){return <div className="ops-table"><div className="ops-row ops-head"><span>REFERENCE</span><span>DETAILS</span><span>STATUS</span><span>VALUE</span><span>ACTION</span></div>{orders.map((o)=><div className="ops-row" key={o.id}><b>{o.reference}</b><span>{o.vendor}<small>{o.service} • {orderSummary(o)}</small></span><Status value={o.status}/><strong>{money(o.total)}</strong><OrderAction order={o} act={act} busy={busy}/></div>)}{!orders.length&&<Empty title="No matching work" copy="New activity will appear here automatically."/>}</div>}
-function OrderAction({order,act,busy}:{order:Order;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){if(terminalStatuses.includes(order.status))return null;return <div className="row-actions"><button className="danger" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"CANCELLED_BY_ADMIN"})}>Cancel</button></div>}
+function OrdersTable({orders,act,busy,reload}:{orders:Order[];act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;reload?:()=>void}){
+  const [expanded,setExpanded]=useState<string|null>(null);
+  return <div className="ops-table"><div className="ops-row ops-head"><span>REFERENCE</span><span>DETAILS</span><span>STATUS</span><span>VALUE</span><span>ACTION</span></div>{orders.map((o)=><div key={o.id}>
+    <div className="ops-row"><b>{o.reference}</b><span>{o.vendor}<small>{o.service} • {orderSummary(o)}</small></span><Status value={o.status}/><strong>{money(o.total)}</strong><div className="row-actions">{o.source==="food"&&<button className="secondary" onClick={()=>setExpanded(expanded===o.id?null:o.id)}>{expanded===o.id?"Close":"Manage"}</button>}<OrderAction order={o} act={act} busy={busy}/></div></div>
+    {expanded===o.id&&o.source==="food"&&<AdminOrderDetail orderId={o.id} liveOrder={toAdminLiveOrder(o)} act={act} busy={busy} onChanged={()=>{setExpanded(null);reload?.();}}/>}
+  </div>)}{!orders.length&&<Empty title="No matching work" copy="New activity will appear here automatically."/>}</div>;
+}
+function toAdminLiveOrder(order:Order):AdminLiveOrder{return {id:order.id,orderNumber:order.reference,customerName:order.customer,restaurantName:order.vendor,status:order.status,total:order.total,paymentStatus:"UNKNOWN",deliveryOfferStatus:order.partner?"ASSIGNED":"NONE",partner:order.partner?{id:order.partner_id??"",name:order.partner,phone:null,latitude:null,longitude:null,locationUpdatedAt:null}:null,createdAt:order.created_at,estimatedDeliveryMinutes:0};}
+function OrderAction({order,act,busy}:{order:Order;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){if(terminalStatuses.includes(order.status))return null;return <button className="danger" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"CANCELLED_BY_ADMIN"})}>Cancel</button>;}
 
 function Pager({meta,onPage,busy}:{meta?:PageMeta;onPage:(page:number)=>void;busy:boolean}){
   if(!meta||meta.total<=meta.limit) return null;
@@ -191,9 +223,22 @@ function Pager({meta,onPage,busy}:{meta?:PageMeta;onPage:(page:number)=>void;bus
     <button className="secondary" disabled={busy||!meta.hasMore} onClick={()=>onPage(meta.page+1)}>Next</button>
   </div>;
 }
-function Admin({state,act,busy,setOrdersPage}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void}){const [page,setPage]=useState("Dashboard");const orders=state.orders;const ordersMeta=state.pagination?.orders;const gmv=orders.reduce((s,x)=>s+x.total,0);const active=orders.filter((x)=>!terminalStatuses.includes(x.status));const rides=orders.filter((x)=>x.service==="Bike Taxi");const parcels=orders.filter((x)=>x.service==="Parcel");const orderCount=ordersMeta?.total??orders.length;return <Shell page={page} setPage={setPage} state={state}>{page==="Dashboard"&&<><div className="overview"><span><small>Command center</small><h2>Operations at a glance.</h2></span><b>LIVE DATA</b></div><Kpis items={[[money(gmv),"Page GMV","This page"],[String(orderCount),"Total orders & jobs","All pages"],[String(active.length),"Active on page","Now"],[String(state.services.filter((x)=>x.enabled).length),"Enabled services","of 7"]]}/>
-<section className="panel"><div><span><h2>Live operations</h2><small>Customer, vendor and partner activity</small></span></div><OrdersTable orders={active.slice(0,7)} act={act} busy={busy}/></section></>}{page==="Live Orders"&&<AdminLiveOrders/>}{page==="Orders"&&<AdminOrdersPage orders={orders} ordersMeta={ordersMeta} act={act} busy={busy} setOrdersPage={setOrdersPage}/>}
-{page==="Live Operations"&&<WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Operations" copy="Monitor status and intervene when necessary."><OrdersTable orders={active} act={act} busy={busy}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Rides"&&<WorkspacePage eyebrow="RIDE ENGINE" title="Bike taxi" copy="Ride requests, driver assignments and completions."><OrdersTable orders={rides} act={act} busy={busy}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Parcels"&&<WorkspacePage eyebrow="PARCEL ENGINE" title="Parcel operations" copy="Pickup, transit and delivery verification."><OrdersTable orders={parcels} act={act} busy={busy}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Catalog"&&<AdminCatalog act={act} busy={busy}/>} {page==="Banners"&&<AdminBanners/>} {page==="Discounts & Pricing"&&<AdminDiscounts/>} {page==="Automation"&&<AdminAutomation/>} {page==="Settings"&&<AdminSettings state={state} act={act}/>} {page==="Finance"&&<AdminFinance/>} {page==="Vendors"&&<AdminVendors/>} {page==="Delivery Partners"&&<AdminPartners/>} {page==="Telecallers"&&<AdminTelecallers/>} {page==="Customers"&&<AdminCustomers/>} {page==="Support"&&<AdminSupport/>} {page==="Reports"&&<StatsPage title="Performance reports" stats={allServices.map((x)=>{const rows=orders.filter((o)=>o.service===x);return [x,`${rows.length} orders • ${money(rows.reduce((s,o)=>s+o.total,0))}`];})}/>}</Shell>}
+function Admin({state,act,busy,setOrdersPage,reload}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void;reload:()=>void}){
+  const [page,setPageState]=useState("Dashboard");
+  useEffect(()=>{
+    setPageState(adminPageFromHash());
+    const handlePopState=()=>setPageState(adminPageFromHash());
+    window.addEventListener("popstate",handlePopState);
+    return()=>window.removeEventListener("popstate",handlePopState);
+  },[]);
+  const setPage=useCallback((nextPage:string)=>{
+    if(!adminNav.includes(nextPage)||nextPage===page)return;
+    window.history.pushState({adminPage:nextPage},"",`#${encodeURIComponent(nextPage)}`);
+    setPageState(nextPage);
+  },[page]);
+  const orders=state.orders;const ordersMeta=state.pagination?.orders;const gmv=orders.reduce((s,x)=>s+x.total,0);const active=orders.filter((x)=>!terminalStatuses.includes(x.status));const rides=orders.filter((x)=>x.service==="Bike Taxi");const parcels=orders.filter((x)=>x.service==="Parcel");const orderCount=ordersMeta?.total??orders.length;return <Shell page={page} setPage={setPage} state={state}>{page==="Dashboard"&&<><div className="overview"><span><small>Command center</small><h2>Operations at a glance.</h2></span><b>LIVE DATA · AUTO REFRESH 10 SEC</b></div><Kpis items={[[money(gmv),"Page GMV","This page"],[String(orderCount),"Total orders & jobs","All pages"],[String(active.length),"Active on page","Now"],[String(state.services.filter((x)=>x.enabled).length),"Enabled services","of 7"]]}/>
+<section className="panel"><div><span><h2>Live operations</h2><small>Live database feed · refreshes every 10 seconds</small></span><button className="secondary" disabled={busy} onClick={reload}>Refresh now</button></div><OrdersTable orders={active.slice(0,7)} act={act} busy={busy} reload={reload}/></section></>}{page==="Live Orders"&&<AdminLiveOrders act={act} busy={busy}/>}{page==="Orders"&&<AdminOrdersPage orders={orders} ordersMeta={ordersMeta} act={act} busy={busy} setOrdersPage={setOrdersPage} reload={reload}/>}
+{page==="Live Operations"&&<WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Operations" copy="Live database feed · refreshes every 10 seconds. Manage food orders and intervene when needed."><OrdersTable orders={active} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Rides"&&<WorkspacePage eyebrow="RIDE ENGINE" title="Bike taxi" copy="Ride requests, driver assignments and completions."><OrdersTable orders={rides} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Parcels"&&<WorkspacePage eyebrow="PARCEL ENGINE" title="Parcel operations" copy="Pickup, transit and delivery verification."><OrdersTable orders={parcels} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Catalog"&&<AdminCatalog act={act} busy={busy}/>} {page==="Banners"&&<AdminBanners/>} {page==="Discounts & Pricing"&&<AdminDiscounts/>} {page==="Automation"&&<AdminAutomation/>} {page==="Settings"&&<AdminSettings state={state} act={act}/>} {page==="Finance"&&<AdminFinance/>} {page==="Vendors"&&<AdminVendors/>} {page==="Delivery Partners"&&<AdminPartners/>} {page==="Telecallers"&&<AdminTelecallers/>} {page==="Customers"&&<AdminCustomers/>} {page==="Support"&&<AdminSupport/>} {page==="Reports"&&<StatsPage title="Performance reports" stats={allServices.map((x)=>{const rows=orders.filter((o)=>o.service===x);return [x,`${rows.length} orders • ${money(rows.reduce((s,o)=>s+o.total,0))}`];})}/>}</Shell>}
 
 function ForcePasswordChange({onDone}:{onDone:()=>void}){
   const [currentPassword,setCurrentPassword]=useState("");
@@ -234,7 +279,7 @@ function TelecallerPortal({state,act,busy,setOrdersPage}:{state:Snapshot;act:(x:
   const [page,setPage]=useState("Orders");
   return <Shell page={page} setPage={setPage} state={state} nav={telecallerNav} eyebrow="TELECALLER DESK">
     {page==="Orders"&&<AdminOrdersPage orders={state.orders} ordersMeta={state.pagination?.orders} act={act} busy={busy} setOrdersPage={setOrdersPage}/>}
-    {page==="Live Orders"&&<AdminLiveOrders/>}
+    {page==="Live Orders"&&<AdminLiveOrders act={act} busy={busy}/>}
   </Shell>;
 }
 
@@ -314,20 +359,29 @@ function CreateTelecallerForm({onCreated}:{onCreated:(record:{name:string;email:
   </form>;
 }
 function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){
-  const [service,setService]=useState<Service|null>(null);
+  const [service,setService]=useState<string|null>(null);
   const [subcategory,setSubcategory]=useState<string|null>(null);
+  const [categories,setCategories]=useState<CatalogCategory[]>([]);
+  const [catalogCategories,setCatalogCategories]=useState<CatalogServiceCategory[]|null>(null);
   const [products,setProducts]=useState<CatalogProduct[]|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
+  const [catalogError,setCatalogError]=useState("");
   const [showCreate,setShowCreate]=useState(false);
+  const [showCategoryForm,setShowCategoryForm]=useState(false);
+  const [showCatalogCategoryForm,setShowCatalogCategoryForm]=useState(false);
+  const [editingCategory,setEditingCategory]=useState<CatalogCategory|null>(null);
+  const [editingCatalogCategory,setEditingCatalogCategory]=useState<CatalogServiceCategory|null>(null);
   const [editing,setEditing]=useState<CatalogProduct|null>(null);
 
-  const subs=service?(CATALOG_SUBCATEGORIES[service]??[]):[];
+  const subs=categories;
+  const rootCategories=catalogCategories??CATALOG_SERVICES.map((s)=>({id:null,service:s,key:s,label:s,imageUrl:null}));
+  const serviceChoices=rootCategories.map((category)=>({key:catalogServiceKey(category),label:catalogCategoryLabel(category)})).filter((category)=>category.key);
   const hasSubs=subs.length>0;
   // Products load when: service selected AND (no subs OR a subcategory is chosen).
-  const productsReady=Boolean(service&&(!hasSubs||subcategory!==null));
+  const productsReady=Boolean(service&&service!=="Food"&&(!hasSubs||subcategory!==null));
 
-  const loadProducts=useCallback(async(svc:Service,cat:string|null)=>{
+  const loadProducts=useCallback(async(svc:string,cat:string|null)=>{
     setLoading(true);setError("");
     try{
       const params=new URLSearchParams({service:svc});
@@ -340,6 +394,68 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
     }finally{setLoading(false);}
   },[]);
 
+  const loadCategories=useCallback(async(svc:string)=>{
+    try{
+      const saved=await adminApi<{categories:CatalogCategory[]}>(`/product-categories?service=${encodeURIComponent(svc)}`);
+      const [allProducts,restaurantRows]=await Promise.all([
+        svc==="Food"?Promise.resolve({products:[] as CatalogProduct[]}):adminApi<{products:CatalogProduct[]}>(`/products?service=${encodeURIComponent(svc)}`),
+        svc==="Food"?adminApi<{restaurants:Pick<AdminRestaurant,"name"|"cuisines">[] }>("/restaurants").catch(()=>({restaurants:[] as Pick<AdminRestaurant,"name"|"cuisines">[]})):Promise.resolve({restaurants:[] as Pick<AdminRestaurant,"name"|"cuisines">[]}),
+      ]);
+      const byKey=new Map<string,CatalogCategory>();
+      for(const c of saved.categories) byKey.set(c.key,c);
+      for(const p of allProducts.products){
+        const key=p.category?.trim();
+        if(key&&!byKey.has(key)) byKey.set(key,{id:null,service:svc,key,label:key.replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/[_-]+/g," ").replace(/\b\w/g,(c)=>c.toUpperCase()),imageUrl:null,sortOrder:Number.MAX_SAFE_INTEGER});
+      }
+      if(svc==="Food"){
+        const known=new Set(saved.categories.map((category)=>category.label.trim().toLowerCase()));
+        let nextPosition=Math.max(0,...saved.categories.map((category)=>category.sortOrder??0))+1;
+        for(const cuisine of restaurantRows.restaurants.flatMap((restaurant)=>restaurant.cuisines??[])){
+          const categoryLabel=cuisine.trim();
+          const normalized=categoryLabel.toLowerCase();
+          if(!categoryLabel||known.has(normalized))continue;
+          known.add(normalized);
+          const key=categoryLabel.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+          if(key&&!byKey.has(key))byKey.set(key,{id:null,service:svc,key,label:categoryLabel,imageUrl:null,sortOrder:nextPosition++});
+        }
+      }
+      setCategories([...byKey.values()].map((category)=>({...category,label:catalogCategoryLabel(category)})).sort((a,b)=>(a.sortOrder??0)-(b.sortOrder??0)||a.label.localeCompare(b.label)));
+    }catch(e){setError(e instanceof Error?e.message:"Could not load catalog categories");setCategories([]);}
+  },[]);
+
+  const loadCatalogCategories=useCallback(async()=>{
+    try{
+      const result=await adminApi<{categories:CatalogServiceCategory[]}>("/catalog-categories");
+      // This endpoint can also include service-specific subcategories. Keep
+      // only top-level shelves here; the subcategory request loads those later.
+      const topLevel=result.categories
+        .filter((category)=>{
+          if(!category.service)return true;
+          // Some backend records include `service` on their root shelf too.
+          // Keep those roots when their key/label identifies the service, and
+          // leave service-specific subcategories for the next level.
+          const normalize=(value:string)=>value.trim().toLowerCase().replace(/[ _-]+/g,"");
+          const service=normalize(category.service);
+          return [category.key,category.label].some((value)=>value&&normalize(value)===service);
+        })
+        .map((category)=>({...category,label:catalogCategoryLabel(category),imageUrl:category.imageUrl??null}));
+      const shelves:CatalogServiceCategory[]=topLevel.length?[...topLevel]:CATALOG_SERVICES.map((service,index)=>({id:null,service,key:service.toLowerCase(),label:service,imageUrl:null,sortOrder:index+1}));
+      let nextPosition=Math.max(0,...shelves.map((category)=>category.sortOrder??0))+1;
+      for(const service of CATALOG_SERVICES){
+        if(shelves.some((category)=>catalogServiceKey(category)===service))continue;
+        shelves.push({id:null,service,key:service.toLowerCase(),label:service,imageUrl:null,sortOrder:nextPosition++});
+      }
+      setCatalogCategories(shelves.sort((a,b)=>(a.sortOrder??0)-(b.sortOrder??0)));
+      setCatalogError("");
+    }catch(e){
+      setCatalogCategories(null);
+      setCatalogError(e instanceof Error?e.message:"Could not load catalog categories");
+    }
+  },[]);
+
+  useEffect(()=>{const initial=setTimeout(()=>void loadCatalogCategories(),0);return()=>clearTimeout(initial);},[loadCatalogCategories]);
+  useEffect(()=>{if(service)void loadCategories(service);else setCategories([]);},[service,loadCategories]);
+
   useEffect(()=>{
     if(!service||!productsReady){setProducts(null);return;}
     const cat=hasSubs?(subcategory??""):null;
@@ -347,10 +463,14 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
     return()=>clearTimeout(t);
   },[service,subcategory,hasSubs,productsReady,loadProducts]);
 
-  const selectService=(next:Service)=>{
+  const selectService=(next:string|null)=>{
     setService(next);
     setSubcategory(null);
     setShowCreate(false);
+    setShowCategoryForm(false);
+    setShowCatalogCategoryForm(false);
+    setEditingCategory(null);
+    setEditingCatalogCategory(null);
     setEditing(null);
     setProducts(null);
     setError("");
@@ -370,27 +490,76 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
     const ok=await act({action:"stock.adjust",id,amount});
     if(ok)refresh();
   };
-  const subcategoryLabel=subcategory===""?"Uncategorized":(subs.find(([k])=>k===subcategory)?.[1]??subcategory??"");
+  const subcategoryLabel=subcategory===""?"Uncategorized":(subs.find((c)=>c.key===subcategory)?.label??subcategory??"");
+
+  const removeCategory=async(category:CatalogCategory)=>{
+    if(!category.id){setError("This category comes from existing products or live restaurant cuisines. Save it with an image before deleting it.");return;}
+    if(!confirm(`Delete ${category.label}? Products in this category will become uncategorized.`))return;
+    try{await adminApi(`/product-categories/${category.id}`,{method:"DELETE"});await loadCategories(category.service);if(subcategory===category.key)setSubcategory(null);}
+    catch(e){setError(e instanceof Error?e.message:"Could not delete category");}
+  };
+
+  const removeCatalogCategory=async(category:CatalogServiceCategory)=>{
+    const key=catalogServiceKey(category);
+    if(!category.id){setCatalogError("This default category is not saved yet. Edit and save it before deleting.");return;}
+    if(!confirm(`Delete ${category.label}?`))return;
+    try{
+      await adminApi(`/catalog-categories/${encodeURIComponent(category.id)}`,{method:"DELETE"});
+      if(service===key)selectService(null);
+      await loadCatalogCategories();
+    }catch(e){setCatalogError(e instanceof Error?e.message:"Could not delete catalog category");}
+  };
 
   return <WorkspacePage eyebrow="CATALOG & INVENTORY" title="Product catalog" copy="Pick a category, then a subcategory — products for that shelf appear below. Categories without subcategories open products directly.">
     {error&&<p className="auth-error">{error}</p>}
+    {catalogError&&<p className="auth-error">{catalogError}</p>}
 
     <section className="catalog-level">
-      <div className="catalog-level-head"><h2>Categories</h2><small>Same shelves customers open first</small></div>
+      <div className="catalog-level-head">
+        <span><h2>Categories</h2><small>Manage the shelves customers open first</small></span>
+        <PrimaryActionButton label="+ Add category" onClick={()=>{setEditingCatalogCategory(null);setShowCatalogCategoryForm(true);setShowCategoryForm(false);setShowCreate(false);}}/>
+      </div>
       <div className="catalog-chips">
-        {CATALOG_SERVICES.map((s)=><button key={s} type="button" className={service===s?"catalog-chip active":"catalog-chip"} onClick={()=>selectService(s)}>{s}</button>)}
+        {rootCategories.map((category)=>{
+          const key=catalogServiceKey(category);
+          return <span key={category.id??key} className="catalog-chip-wrap">
+            <button type="button" className={service===key?"catalog-chip active":"catalog-chip"} onClick={()=>selectService(key)}>
+              {category.imageUrl?<img src={category.imageUrl} alt="" className="catalog-category-thumb"/>:<span aria-hidden="true" className="catalog-category-fallback">{catalogCategoryIcon(category.label??catalogServiceKey(category))}</span>}{category.label}
+            </button>
+            <button type="button" className="secondary" onClick={()=>{setEditingCatalogCategory(category);setShowCatalogCategoryForm(true);setShowCategoryForm(false);setShowCreate(false);}}>Edit</button>
+            <button type="button" className="secondary danger-text" onClick={()=>void removeCatalogCategory(category)}>Delete</button>
+          </span>;
+        })}
       </div>
     </section>
 
-    {service&&hasSubs&&<section className="catalog-level">
+    {showCatalogCategoryForm&&<CatalogServiceCategoryForm
+      key={editingCatalogCategory?(editingCatalogCategory.id??`${catalogServiceKey(editingCatalogCategory)}:${editingCatalogCategory.label??""}`):"new-catalog-category"}
+      category={editingCatalogCategory}
+      onCancel={()=>setShowCatalogCategoryForm(false)}
+      onSaved={async(service)=>{setShowCatalogCategoryForm(false);await loadCatalogCategories();selectService(service);}}
+    />}
+
+    {service&&<section className="catalog-level">
       <div className="catalog-level-head"><h2>Subcategories</h2><small>in {service}</small></div>
       <div className="catalog-chips">
-        {subs.map(([key,name])=><button key={key} type="button" className={subcategory===key?"catalog-chip active":"catalog-chip"} onClick={()=>selectSub(key)}>{name}</button>)}
+        {subs.map((category)=><span key={category.key} className="catalog-chip-wrap">
+          <button type="button" className={subcategory===category.key?"catalog-chip active":"catalog-chip"} onClick={()=>selectSub(category.key)}>
+            {category.imageUrl?<img src={category.imageUrl} alt="" className="catalog-category-thumb"/>:<span aria-hidden="true" className="catalog-category-fallback">{catalogCategoryIcon(category.label)}</span>}{category.label}
+          </button>
+          <button type="button" className="secondary" onClick={()=>{setEditingCategory(category);setShowCategoryForm(true);}}>Edit</button>
+          <button type="button" className="secondary danger-text" onClick={()=>void removeCategory(category)}>Delete</button>
+        </span>)}
         <button type="button" className={subcategory===""?"catalog-chip active":"catalog-chip"} onClick={()=>selectSub("")}>Uncategorized</button>
+        <PrimaryActionButton label="+ Add subcategory" onClick={()=>{setEditingCategory(null);setShowCategoryForm(true);setShowCreate(false);}}/>
       </div>
     </section>}
 
-    {service&&!hasSubs&&<section className="catalog-level">
+    {service&&showCategoryForm&&<CatalogCategoryForm key={`${service}:${editingCategory?(editingCategory.id??editingCategory.key):"new-product-category"}`} service={service} services={serviceChoices} category={editingCategory} onCancel={()=>setShowCategoryForm(false)} onSaved={async(nextService)=>{setShowCategoryForm(false);if(nextService!==service)selectService(nextService);await loadCategories(nextService);}}/>}
+
+    {service==="Food"&&<section className="catalog-level"><small>Food categories are ordered customer filters for live restaurant cuisines. Restaurant menus and dishes remain managed under Vendors.</small></section>}
+
+    {service&&service!=="Food"&&!hasSubs&&<section className="catalog-level">
       <div className="catalog-level-head"><h2>Products</h2><small>{service} has no subcategories — showing all items</small></div>
     </section>}
 
@@ -403,11 +572,15 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
       </div>
       {showCreate&&service&&<CreateProductForm
         defaults={{service,category:hasSubs?(subcategory??""):""}}
+        categories={subs}
+        services={serviceChoices}
         onCreated={()=>{setShowCreate(false);refresh();}}
         onCancel={()=>setShowCreate(false)}
       />}
       {editing&&<EditProductForm
+        key={editing.id}
         product={editing}
+        categories={subs}
         onSaved={()=>{setEditing(null);refresh();}}
         onCancel={()=>setEditing(null)}
       />}
@@ -432,12 +605,67 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
         </article>)}</div>}
     </>}
 
-    {!service&&<Empty title="Choose a category" copy="Select Grocery, Vegetables, Mart, Medicine or Meat above to browse the catalog."/>}
+    {!service&&<Empty title="Choose a category" copy="Select Food, Grocery, Vegetables, Mart, Medicine or Meat above to browse the catalog."/>}
     {service&&hasSubs&&subcategory===null&&<Empty title="Choose a subcategory" copy={`Pick a ${service} subcategory to see and manage its products.`}/>}
   </WorkspacePage>;
 }
 
-function CreateProductForm({defaults,onCreated,onCancel}:{defaults?:{service:Service;category:string};onCreated:()=>void;onCancel?:()=>void}){
+function CatalogServiceCategoryForm({category,onCancel,onSaved}:{category:CatalogServiceCategory|null;onCancel:()=>void;onSaved:(service:string,key:string)=>void}){
+  const [labelText,setLabelText]=useState(category?.label??"");
+  const [key,setKey]=useState(category?catalogServiceKey(category):"");
+  const [imageUrl,setImageUrl]=useState(category?.imageUrl??"");
+  const [sortOrder,setSortOrder]=useState(String(category?.sortOrder??1));
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{
+    const normalizedKey=key.trim();
+    const normalized=(value:string)=>value.trim().toLowerCase().replace(/[ _-]+/g,"");
+    const service=category?.service??CATALOG_SERVICES.find((item)=>normalized(item)===normalized(normalizedKey)||normalized(item)===normalized(labelText))??"";
+    if(!service)throw new Error(`Use a supported shelf name: ${CATALOG_SERVICES.join(", ")}.`);
+    const payload={service,key:normalizedKey,label:labelText.trim(),imageUrl:imageUrl||null,sortOrder:Number(sortOrder)||0};
+    if(category?.id)await adminApi(`/catalog-categories/${encodeURIComponent(category.id)}`,{method:"PATCH",body:JSON.stringify(payload)});
+    else await adminApi("/catalog-categories",{method:"POST",body:JSON.stringify(payload)});
+    onSaved(service,normalizedKey);
+  }catch(err){setError(err instanceof Error?err.message:"Could not save catalog category");}finally{setBusy(false);}};
+  return <form className="auth-form inline-form" onSubmit={(e)=>void save(e)}>
+    <h3>{category?"Edit":"Add"} category</h3>
+    <p className="muted-note">Top-level shelves use a supported service name.</p>
+    <label>Name<input required minLength={2} value={labelText} onChange={(e)=>{setLabelText(e.target.value);if(!category)setKey(e.target.value.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""));}}/></label>
+    <label>Category key<input required minLength={2} value={key} onChange={(e)=>setKey(e.target.value)}/></label>
+    <label>Display position (lower numbers appear first)<input required type="number" min="1" step="1" value={sortOrder} onChange={(e)=>setSortOrder(e.target.value)}/></label>
+    <ImageUploadField label="Category image (optional)" value={imageUrl} onChange={setImageUrl}/>
+    {error&&<p className="auth-error">{error}</p>}
+    <div className="row-actions"><button className="primary" disabled={busy}>{busy?"Saving…":category?"Save category":"Create category"}</button><button type="button" className="secondary" onClick={onCancel}>Cancel</button></div>
+  </form>;
+}
+
+function CatalogCategoryForm({service,services,category,onCancel,onSaved}:{service:string;services:CatalogServiceChoice[];category:CatalogCategory|null;onCancel:()=>void;onSaved:(service:string)=>void}){
+  const [selectedService,setSelectedService]=useState(category?.service??service);
+  const [labelText,setLabelText]=useState(category?.label??"");
+  const [key,setKey]=useState(category?.key??"");
+  const [imageUrl,setImageUrl]=useState(category?.imageUrl??"");
+  const [sortOrder,setSortOrder]=useState(String(category?.sortOrder??1));
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{
+    const payload={service:selectedService,label:labelText.trim(),key:key.trim()||labelText.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""),imageUrl,sortOrder:Number(sortOrder)||0};
+    if(category?.id)await adminApi(`/product-categories/${category.id}`,{method:"PATCH",body:JSON.stringify(payload)});
+    else await adminApi("/product-categories",{method:"POST",body:JSON.stringify(payload)});
+    onSaved(selectedService);
+  }catch(err){setError(err instanceof Error?err.message:"Could not save category");}finally{setBusy(false);}};
+  return <form className="auth-form inline-form" onSubmit={(e)=>void save(e)}>
+    <h3>{category?"Edit":"Add"} {selectedService} subcategory</h3>
+    <label>Service<select required value={selectedService} onChange={(e)=>setSelectedService(e.target.value)}>{services.map((item)=><option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
+    <label>Name<input required minLength={2} value={labelText} onChange={(e)=>{setLabelText(e.target.value);if(!category)setKey(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""));}}/></label>
+    <label>Key<input required value={key} onChange={(e)=>setKey(e.target.value)}/></label>
+    <label>Display position (lower numbers appear first)<input required type="number" min="1" step="1" value={sortOrder} onChange={(e)=>setSortOrder(e.target.value)}/></label>
+    <ImageUploadField label="Category image (required)" value={imageUrl} onChange={setImageUrl}/>
+    {error&&<p className="auth-error">{error}</p>}
+    <div className="row-actions"><button className="primary" disabled={busy||!imageUrl}>{busy?"Saving…":category?"Save category":"Create category"}</button><button type="button" className="secondary" onClick={onCancel}>Cancel</button></div>
+  </form>;
+}
+
+function CreateProductForm({defaults,categories,services,onCreated,onCancel}:{defaults?:{service:string;category:string};categories:CatalogCategory[];services:CatalogServiceChoice[];onCreated:()=>void;onCancel?:()=>void}){
   const [form,setForm]=useState({
     service:defaults?.service??"Grocery",
     name:"",description:"",imageUrl:"",price:"",stock:"0",mrp:"",unit:"",
@@ -446,7 +674,6 @@ function CreateProductForm({defaults,onCreated,onCancel}:{defaults?:{service:Ser
   });
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const subs=CATALOG_SUBCATEGORIES[form.service as Service]??[];
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
       await adminApi("/products",{method:"POST",body:JSON.stringify({service:form.service,name:form.name,description:form.description,imageUrl:form.imageUrl,price:Number(form.price),stock:Number(form.stock),mrp:form.mrp?Number(form.mrp):null,unit:form.unit||undefined,category:form.category||undefined,prescriptionRequired:form.prescriptionRequired})});
@@ -455,14 +682,14 @@ function CreateProductForm({defaults,onCreated,onCancel}:{defaults?:{service:Ser
   };
   return <form className="auth-form inline-form" onSubmit={(e)=>void submit(e)}>
     <label>Category
-      <select value={form.service} onChange={(e)=>{const next=e.target.value as Service;setForm({...form,service:next,category:""});}}>
-        {CATALOG_SERVICES.map((s)=><option key={s} value={s}>{s}</option>)}
+      <select value={form.service} onChange={(e)=>{const next=e.target.value;setForm({...form,service:next,category:""});}}>
+        {services.map((s)=><option key={s.key} value={s.key}>{s.label}</option>)}
       </select>
     </label>
-    {subs.length>0&&<label>Subcategory
+    {categories.length>0&&<label>Subcategory
       <select value={form.category} onChange={(e)=>setForm({...form,category:e.target.value})}>
         <option value="">Uncategorized</option>
-        {subs.map(([key,labelText])=><option key={key} value={key}>{labelText}</option>)}
+        {categories.map((category)=><option key={category.key} value={category.key}>{category.label}</option>)}
       </select>
     </label>}
     <ImageUploadField label="Product photo" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
@@ -481,7 +708,7 @@ function CreateProductForm({defaults,onCreated,onCancel}:{defaults?:{service:Ser
   </form>;
 }
 
-function EditProductForm({product,onSaved,onCancel}:{product:CatalogProduct;onSaved:()=>void;onCancel:()=>void}){
+function EditProductForm({product,categories,onSaved,onCancel}:{product:CatalogProduct;categories:CatalogCategory[];onSaved:()=>void;onCancel:()=>void}){
   const [form,setForm]=useState({
     name:product.name,
     description:product.description??"",
@@ -495,7 +722,6 @@ function EditProductForm({product,onSaved,onCancel}:{product:CatalogProduct;onSa
   });
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const subs=CATALOG_SUBCATEGORIES[product.service]??[];
   const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
       await adminApi(`/products/${product.id}`,{method:"PATCH",body:JSON.stringify({
@@ -514,10 +740,10 @@ function EditProductForm({product,onSaved,onCancel}:{product:CatalogProduct;onSa
   };
   return <form className="auth-form inline-form" onSubmit={(e)=>void save(e)}>
     <p><b>Edit · {product.service}</b></p>
-    {subs.length>0&&<label>Subcategory
+    {categories.length>0&&<label>Subcategory
       <select value={form.category} onChange={(e)=>setForm({...form,category:e.target.value})}>
         <option value="">Uncategorized</option>
-        {subs.map(([key,labelText])=><option key={key} value={key}>{labelText}</option>)}
+        {categories.map((category)=><option key={category.key} value={category.key}>{category.label}</option>)}
       </select>
     </label>}
     <ImageUploadField label="Product photo" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
@@ -535,7 +761,43 @@ function EditProductForm({product,onSaved,onCancel}:{product:CatalogProduct;onSa
     </div>
   </form>;
 }
-function AdminSettings({state,act}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>}){return <WorkspacePage eyebrow="SERVICE AREA" title="Jangareddigudem" copy="Enable services independently for this operating area."><div className="setting-list">{state.services.map((s)=><article key={s.service}><i>{s.service[0]}</i><span><b>{s.service}</b><small>{s.enabled?"Available to customers":"Temporarily unavailable"}</small></span><button className={s.enabled?"toggle on":"toggle"} onClick={()=>void act({action:"service.toggle",service:s.service,enabled:!s.enabled})}><i/></button></article>)}</div></WorkspacePage>}
+function AdminSettings({state,act}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>}){return <WorkspacePage eyebrow="SERVICE AREA" title="Jangareddigudem" copy="Manage service availability and the Goocart store pickup point."><StoreLocationSettings/><div className="setting-list">{state.services.map((s)=><article key={s.service}><i>{s.service[0]}</i><span><b>{s.service}</b><small>{s.enabled?"Available to customers":"Temporarily unavailable"}</small></span><button className={s.enabled?"toggle on":"toggle"} onClick={()=>void act({action:"service.toggle",service:s.service,enabled:!s.enabled})}><i/></button></article>)}</div></WorkspacePage>}
+
+function StoreLocationSettings(){
+  const [latitude,setLatitude]=useState("");
+  const [longitude,setLongitude]=useState("");
+  const [address,setAddress]=useState("Goocart Office / Store");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [saved,setSaved]=useState("");
+  const load=useCallback(async()=>{
+    try{const result=await adminApi<{location:{latitude:number;longitude:number;address?:string}|null}>("/store-location");if(result.location){setLatitude(String(result.location.latitude));setLongitude(String(result.location.longitude));setAddress(result.location.address||"Goocart Office / Store");}}
+    catch(e){setError(e instanceof Error?e.message:"Could not load the saved store location");}
+  },[]);
+  useEffect(()=>{const timer=setTimeout(()=>void load(),0);return()=>clearTimeout(timer);},[load]);
+  const useDeviceLocation=()=>{
+    setError("");setSaved("");
+    if(!navigator.geolocation){setError("This browser does not provide location access.");return;}
+    setBusy(true);
+    navigator.geolocation.getCurrentPosition((position)=>{setLatitude(position.coords.latitude.toFixed(6));setLongitude(position.coords.longitude.toFixed(6));setBusy(false);},(reason)=>{setError(reason.message||"Allow location access and try again.");setBusy(false);},{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  };
+  const save=async()=>{
+    setBusy(true);setError("");setSaved("");
+    try{const result=await adminApi<{location:{latitude:number;longitude:number;address:string}}>("/store-location",{method:"PATCH",body:JSON.stringify({latitude:Number(latitude),longitude:Number(longitude),address})});setLatitude(String(result.location.latitude));setLongitude(String(result.location.longitude));setSaved("Store location saved. New store deliveries will use this as their origin.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not save the store location");}
+    finally{setBusy(false);}
+  };
+  return <section className="panel" style={{marginBottom:20}}><div><span><h2>Goocart store pickup point</h2><small>Set this once from the office device. Customers see this as the store origin; it does not use their phone location.</small></span></div>
+    <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"end",padding:16}}>
+      <label style={{flex:"1 1 220px"}}>Latitude<input value={latitude} onChange={e=>setLatitude(e.target.value)} placeholder="Use device location" inputMode="decimal"/></label>
+      <label style={{flex:"1 1 220px"}}>Longitude<input value={longitude} onChange={e=>setLongitude(e.target.value)} placeholder="Use device location" inputMode="decimal"/></label>
+      <button className="secondary" disabled={busy} onClick={useDeviceLocation}>{busy?"Getting location…":"Use this device location"}</button>
+      <button className="primary" disabled={busy||!latitude||!longitude} onClick={()=>void save()}>{busy?"Saving…":"Save store location"}</button>
+    </div>
+    {error&&<p className="auth-error" style={{padding:"0 16px 12px"}}>{error}</p>}{saved&&<p className="muted-note" style={{padding:"0 16px 12px"}}>{saved}</p>}
+    {latitude&&longitude&&<p className="muted-note" style={{padding:"0 16px 12px"}}>Saved pin: {latitude}, {longitude}</p>}
+  </section>;
+}
 
 type AdminAutomationSettings = {
   featureFlags:Record<string,boolean>;
@@ -599,7 +861,7 @@ function AdminAutomation(){
   </WorkspacePage>;
 }
 
-type AdminRestaurant = { id:string; name:string; imageUrl:string|null; area:string; address:string; businessType:string|null; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
+type AdminRestaurant = { id:string; name:string; imageUrl:string|null; cuisines?:string[]; area:string; address:string; businessType:string|null; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
 type AdminVendorUser = { id:string; name:string; email:string; username?:string|null; role:string; status:string };
 type AdminVendorTeamMember = { id:string; name:string; email:string; phone:string|null; role:string; status:string; staffTitle:string|null; isPrimaryOwner:boolean; permissions:string[] };
 async function adminApi<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`/api/v1/admin${path}`,{...init,headers:{"content-type":"application/json",...init?.headers}});const json=await res.json() as {success:boolean;data?:T;error?:{message:string}};if(!json.success||!json.data)throw new Error(json.error?.message||"Request failed");return json.data;}
@@ -1160,18 +1422,18 @@ function EditPartnerForm({partner,onSaved}:{partner:AdminPartnerRow;onSaved:()=>
   </form>;
 }
 
-type AdminLiveOrder = { id:string; orderNumber:string; customerName:string; restaurantName:string; status:string; total:number; paymentStatus:string; deliveryOfferStatus:string; partner:{id:string;name:string|null;latitude:number|null;longitude:number|null;locationUpdatedAt:string|null}|null; createdAt:string; estimatedDeliveryMinutes:number };
+type AdminLiveOrder = { id:string; orderNumber:string; customerName:string; customerPhone?:string|null; customerEmail?:string|null; restaurantName:string; restaurantPhone?:string|null; vendorPhone?:string|null; status:string; total:number; paymentStatus:string; deliveryOfferStatus:string; partner:{id:string;name:string|null;phone?:string|null;latitude:number|null;longitude:number|null;locationUpdatedAt:string|null}|null; createdAt:string; estimatedDeliveryMinutes:number };
 type PhoneCustomerHit = { id:string; name:string; phone:string|null; email:string };
 type PhoneMenuItem = { id:string; name:string; price:number; available:boolean; veg:boolean };
 type PhonePartner = { id:string; name:string; phone:string|null; partnerOnline:boolean; partnerBusy:boolean; partnerApprovalStatus:string; status:string };
 type PhoneRestaurant = { id:string; name:string; area:string; isOpen:boolean; status:string };
 
-function AdminOrdersPage({orders,ordersMeta,act,busy,setOrdersPage}:{orders:Order[];ordersMeta?:PageMeta;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void}){
+function AdminOrdersPage({orders,ordersMeta,act,busy,setOrdersPage,reload}:{orders:Order[];ordersMeta?:PageMeta;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void;reload?:()=>void}){
   const [showPlace,setShowPlace]=useState(false);
   return <WorkspacePage eyebrow="ORDERS" title="Orders" copy="Monitor every job, or place a phone order for a customer who called the team.">
     <PrimaryActionButton label={showPlace?"Close phone order":"+ Place phone order"} onClick={()=>setShowPlace(!showPlace)}/>
     {showPlace&&<AdminPlaceOrder onPlaced={()=>setShowPlace(false)}/>}
-    <OrdersTable orders={orders} act={act} busy={busy}/>
+    <OrdersTable orders={orders} act={act} busy={busy} reload={reload}/>
     <Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/>
   </WorkspacePage>;
 }
@@ -1392,12 +1654,13 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
   </form>;
 }
 
-function AdminLiveOrders(){
+function AdminLiveOrders({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){
   const [orders,setOrders]=useState<AdminLiveOrder[]|null>(null);
   const [error,setError]=useState("");
   const [expanded,setExpanded]=useState<string|null>(null);
   const [showPlace,setShowPlace]=useState(false);
-  const load=useCallback(async()=>{try{const r=await adminApi<{orders:AdminLiveOrder[]}>("/orders/live");setOrders(r.orders);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load live orders");}},[]);
+  const inFlight=useRef(false);
+  const load=useCallback(async()=>{if(inFlight.current)return;inFlight.current=true;try{const r=await adminApi<{orders:AdminLiveOrder[]}>("/orders/live");setOrders(r.orders);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load live orders");}finally{inFlight.current=false;}},[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);const t=setInterval(()=>void load(),4000);return()=>{clearTimeout(initial);clearInterval(t);};},[load]);
 
   return <WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Orders" copy="Every order still in flight, updating automatically every few seconds. Place phone orders for call-in customers here too.">
@@ -1415,35 +1678,56 @@ function AdminLiveOrders(){
           <strong>{money(o.total)}</strong>
           <span>{o.partner?o.partner.name:o.deliveryOfferStatus==="OFFERING"?"Finding partner…":"—"}</span>
         </div>
-        {expanded===o.id&&<AdminOrderDetail orderId={o.id} onChanged={()=>void load()}/>}
+        {expanded===o.id&&<AdminOrderDetail orderId={o.id} liveOrder={o} act={act} busy={busy} onChanged={()=>void load()}/>}
       </div>)}
     </div>}
   </WorkspacePage>;
 }
 
 type AdminOrderEvent = { event:string; actorType:string; at:string; metadata:unknown };
-type AdminOrderDetailOrder = { id:string; status:string; deliveryPartner?:{id:string;name:string}|null; deliveryAddress?:{latitude?:number;longitude?:number;house?:string;street?:string;area?:string;city?:string}|null };
-function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>void}){
+type AdminOrderDetailOrder = {
+  id:string; orderNumber?:string; status:string; total?:number; paymentStatus?:string; createdAt?:string;
+  customerName?:string; customerPhone?:string|null; customerEmail?:string|null;
+  customer?:{name?:string;phone?:string|null;email?:string|null}|null;
+  restaurantName?:string; restaurantPhone?:string|null; vendorName?:string; vendorPhone?:string|null;
+  restaurant?:{name?:string;phone?:string|null;email?:string|null}|null;
+  items?:{id?:string;name?:string;quantity?:number;qty?:number;price?:number;total?:number}[];
+  deliveryPartner?:{id:string;name:string;phone?:string|null}|null;
+  deliveryAddress?:{latitude?:number;longitude?:number;house?:string;street?:string;area?:string;city?:string}|null;
+};
+function AdminOrderDetail({orderId,liveOrder,act,busy:globalBusy,onChanged}:{orderId:string;liveOrder:AdminLiveOrder;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;onChanged?:()=>void}){
   const [detail,setDetail]=useState<{order:AdminOrderDetailOrder;events:AdminOrderEvent[];tracking:{latitude:number;longitude:number;updatedAt:string;partnerPhone:string|null}|null}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [partners,setPartners]=useState<PhonePartner[]>([]);
   const [assignId,setAssignId]=useState("");
   const reload=useCallback(()=>{adminApi<{order:AdminOrderDetailOrder;events:AdminOrderEvent[];tracking:{latitude:number;longitude:number;updatedAt:string;partnerPhone:string|null}|null}>(`/orders/${orderId}/detail`).then(setDetail).catch((e)=>setError(e instanceof Error?e.message:"Could not load this order"));},[orderId]);
-  useEffect(()=>{let cancelled=false;reload();adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch(()=>{});return()=>{cancelled=true;};},[reload]);
+  useEffect(()=>{let cancelled=false;reload();const poll=setInterval(()=>{reload();adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch(()=>{});},8000);adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch(()=>{});return()=>{cancelled=true;clearInterval(poll);};},[reload]);
   const reassign=async()=>{setBusy(true);try{await adminApi(`/orders/${orderId}/reassign-partner`,{method:"POST"});reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not reassign");}finally{setBusy(false);}};
   const assign=async()=>{if(!assignId)return;setBusy(true);try{await adminApi(`/orders/${orderId}/assign-partner`,{method:"POST",body:JSON.stringify({partnerId:assignId})});setAssignId("");reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not assign partner");}finally{setBusy(false);}};
   const cancelOrder=async()=>{if(!confirm("Cancel this order?"))return;setBusy(true);try{await fetch(`/api/v1/orders/${orderId}/cancel`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"Admin override"})});reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not cancel");}finally{setBusy(false);}};
+  const acceptForVendor=async()=>{setBusy(true);setError("");try{const ok=await act({action:"order.transition",id:orderId,to:"VENDOR_ACCEPTED"});if(!ok)throw new Error("The backend did not accept this admin override.");await reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not accept for vendor");}finally{setBusy(false);}};
 
   if(error&&!detail)return <div className="order-detail"><p className="auth-error">{error}</p></div>;
   if(!detail)return <div className="order-detail"><p className="muted-note">Loading order detail…</p></div>;
   const addr=detail.order.deliveryAddress;
   const available=partners.filter((p)=>p.status==="ACTIVE"&&p.partnerApprovalStatus==="APPROVED"&&p.partnerOnline&&!p.partnerBusy);
   const canAssign=detail.order.status==="READY_FOR_PICKUP"&&!detail.order.deliveryPartner;
+  const waitingForVendor=["PENDING","PLACED","PENDING_VENDOR","PENDING_VENDOR_ACCEPTANCE","WAITING_FOR_VENDOR"].includes(detail.order.status);
+  const customerName=detail.order.customer?.name??detail.order.customerName??liveOrder.customerName;
+  const customerPhone=detail.order.customer?.phone??detail.order.customerPhone??liveOrder.customerPhone;
+  const customerEmail=detail.order.customer?.email??detail.order.customerEmail??liveOrder.customerEmail;
+  const vendorName=detail.order.restaurant?.name??detail.order.restaurantName??detail.order.vendorName??liveOrder.restaurantName;
+  const vendorPhone=detail.order.restaurant?.phone??detail.order.restaurantPhone??detail.order.vendorPhone??liveOrder.restaurantPhone??liveOrder.vendorPhone;
+  const partnerName=detail.order.deliveryPartner?.name??liveOrder.partner?.name;
+  const partnerPhone=detail.order.deliveryPartner?.phone??liveOrder.partner?.phone??detail.tracking?.partnerPhone;
   return <div className="order-detail">
     {error&&<p className="auth-error">{error}</p>}
     <div className="order-detail-grid">
       <div>
+        <h4>Order & contacts</h4>
+        <p className="muted-note">{detail.order.orderNumber??liveOrder.orderNumber} · {detail.order.createdAt?new Date(detail.order.createdAt).toLocaleString():new Date(liveOrder.createdAt).toLocaleString()}<br/>{detail.order.items?.length?detail.order.items.map((item)=>`${item.quantity??item.qty??1}× ${item.name??"Item"}`).join(", "):"Order items are unavailable in the detail response."}<br/>Customer: {customerName}{customerPhone?<> · <a href={`tel:${customerPhone}`}>{customerPhone}</a></>:" · phone unavailable"}{customerEmail?<> · <a href={`mailto:${customerEmail}`}>{customerEmail}</a></>:null}<br/>Vendor: {vendorName}{vendorPhone?<> · <a href={`tel:${vendorPhone}`}>{vendorPhone}</a></>:" · phone unavailable"}<br/>Rider: {partnerName??"Unassigned"}{partnerPhone?<> · <a href={`tel:${partnerPhone}`}>{partnerPhone}</a></>:null}</p>
+        {waitingForVendor&&<button className="primary" disabled={busy||globalBusy} onClick={()=>void acceptForVendor()}>Accept for vendor</button>}
         <h4>Timeline</h4>
         <ul className="event-list">{detail.events.map((e,i)=><li key={i}><b>{label(e.event)}</b><small>{e.actorType} • {new Date(e.at).toLocaleTimeString()}</small></li>)}</ul>
       </div>
@@ -1456,7 +1740,7 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
           <label>Assign available rider
             <select value={assignId} onChange={(e)=>setAssignId(e.target.value)}>
               <option value="">Select rider…</option>
-              {available.map((p)=><option key={p.id} value={p.id}>{p.name}{p.phone?` · ${p.phone}`:""}</option>)}
+              {partners.filter((p)=>p.status==="ACTIVE"&&p.partnerApprovalStatus==="APPROVED").map((p)=><option key={p.id} value={p.id} disabled={!p.partnerOnline||p.partnerBusy}>{p.name}{p.phone?` · ${p.phone}`:""} · {p.partnerOnline?(p.partnerBusy?"busy":"online"):"offline"}</option>)}
             </select>
           </label>
           <button className="primary" style={{marginTop:8}} disabled={busy||!assignId} onClick={()=>void assign()}>Assign rider</button>
@@ -1495,7 +1779,7 @@ function bannerDealPresetValue(b?:AdminBanner):string{
   if(b.dealType==="BUY_X_GET_Y")return "CUSTOM_BXGY";
   return "NONE";
 }
-type AdminProductOption = { id:string; name:string; service:string; price:number; stock:number; imageUrl?:string|null };
+type AdminProductOption = { id:string; name:string; service:string; price:number; mrp?:number|null; stock:number; unit?:string|null; imageUrl?:string|null };
 const BANNER_SERVICE_OPTIONS:{value:BannerServiceKey;label:string}[] = [
   {value:"FOOD",label:"Food"},
   {value:"GROCERY",label:"Grocery"},
@@ -1671,6 +1955,8 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
   });
   const [catalog,setCatalog]=useState<AdminProductOption[]|null>(null);
   const [foodItems,setFoodItems]=useState<AdminFoodItemOption[]|null>(null);
+  const [productEditor,setProductEditor]=useState<AdminProductOption|null|false>(false);
+  const [productDraft,setProductDraft]=useState({name:"",price:"",mrp:"",stock:"0",unit:"",imageUrl:""});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
 
@@ -1695,6 +1981,37 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     }
     return()=>{cancelled=true;};
   },[form.service,form.linkType]);
+
+  const saveCatalogProduct=async(e:React.FormEvent)=>{
+    e.preventDefault();
+    const price=Number(productDraft.price),mrp=productDraft.mrp?Number(productDraft.mrp):null,stock=Number(productDraft.stock);
+    if(!Number.isFinite(price)||price<=0){setError("Enter a valid combo price.");return;}
+    if(mrp!==null&&(!Number.isFinite(mrp)||mrp<price)){setError("MRP must be at least the combo price.");return;}
+    if(!Number.isFinite(stock)||stock<0){setError("Stock cannot be negative.");return;}
+    setBusy(true);setError("");
+    try{
+      const payload={name:productDraft.name.trim(),price,mrp,stock,unit:productDraft.unit.trim(),imageUrl:productDraft.imageUrl||null};
+      if(productEditor){
+        const r=await adminApi<{product:AdminProductOption}>(`/products/${productEditor.id}`,{method:"PATCH",body:JSON.stringify(payload)});
+        setCatalog((items)=>(items??[]).map((p)=>p.id===productEditor.id?r.product:p));
+      }else{
+        const r=await adminApi<{product:AdminProductOption}>("/products",{method:"POST",body:JSON.stringify({...payload,service:bannerServiceToProductService(form.service)})});
+        setCatalog((items)=>[...(items??[]),r.product].sort((a,b)=>a.name.localeCompare(b.name)));
+        setForm((current)=>({...current,productIds:current.productIds.includes(r.product.id)?current.productIds:[...current.productIds,r.product.id]}));
+      }
+      setProductEditor(false);setProductDraft({name:"",price:"",mrp:"",stock:"0",unit:"",imageUrl:""});
+    }catch(e){setError(e instanceof Error?e.message:"Could not save this product");}finally{setBusy(false);}
+  };
+
+  const removeCatalogProduct=async(product:AdminProductOption)=>{
+    if(!confirm(`Delete ${product.name} from the catalog? This removes it for shopping and promotions.`))return;
+    setBusy(true);setError("");
+    try{
+      await adminApi(`/products/${product.id}`,{method:"DELETE"});
+      setCatalog((items)=>(items??[]).filter((p)=>p.id!==product.id));
+      setForm((current)=>({...current,productIds:current.productIds.filter((id)=>id!==product.id)}));
+    }catch(e){setError(e instanceof Error?e.message:"Could not delete this product");}finally{setBusy(false);}
+  };
 
   const toggleProduct=(id:string)=>setForm((current)=>({
     ...current,
@@ -1825,20 +2142,43 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
           ?<fieldset className="target-picker">
             <legend>Offered food items ({form.productIds.length} selected)</legend>
             <p>Customers who tap the banner see these menu items. After the first-N limit is reached, the banner leaves the carousel.</p>
+            <button type="button" className="secondary" onClick={()=>setForm((current)=>({...current,productIds:[]}))}>Clear all selections</button>
             {foodItems===null?<small>Loading menu items…</small>:!foodItems.length?<small>No food items yet — add menu items under Vendors first.</small>:
-              foodItems.map((p)=><label key={p.id} className="checkbox-label">
-                <input type="checkbox" checked={form.productIds.includes(p.id)} onChange={()=>toggleProduct(p.id)}/>
-                {p.name} <small>{p.restaurantName} · ₹{p.price}{p.veg?" · Veg":""}</small>
-              </label>)}
+              <details className="item-picker-dropdown">
+                <summary>Choose food items · {form.productIds.length} selected</summary>
+                <div className="item-picker-options">{foodItems.map((p)=><label key={p.id} className="checkbox-label">
+                  <input type="checkbox" checked={form.productIds.includes(p.id)} onChange={()=>toggleProduct(p.id)}/>
+                  {p.name} <small>{p.restaurantName} · ₹{p.price}{p.veg?" · Veg":""}</small>
+                </label>)}</div>
+              </details>}
           </fieldset>
           :<fieldset className="target-picker">
             <legend>Offered products ({form.productIds.length} selected)</legend>
-            <p>Customers who tap the banner see only these items. After the customer limit is reached, the banner leaves the carousel.</p>
-            {catalog===null?<small>Loading catalog…</small>:!catalog.length?<small>No products in this category yet — add them under Catalog first.</small>:
-              catalog.map((p)=><label key={p.id} className="checkbox-label">
-                <input type="checkbox" checked={form.productIds.includes(p.id)} onChange={()=>toggleProduct(p.id)}/>
-                {p.name} <small>₹{p.price} · stock {p.stock}</small>
-              </label>)}
+            <p>Manage this service’s products and select which ones the banner offers. Combo price is the selling price; MRP is the reference price.</p>
+            <div style={{display:"flex",gap:8,marginBottom:10}}>
+              <button type="button" className="secondary" onClick={()=>setForm((current)=>({...current,productIds:[]}))}>Clear all selections</button>
+              <button type="button" className="primary" onClick={()=>{setProductEditor(null);setProductDraft({name:"",price:"",mrp:"",stock:"0",unit:"",imageUrl:""});}}>+ Add product</button>
+            </div>
+            {productEditor!==false&&<form className="auth-form inline-form" onSubmit={(e)=>void saveCatalogProduct(e)}>
+              <b>{productEditor?`Edit ${productEditor.name}`:"Add catalog product"}</b>
+              <ImageUploadField label="Product image" value={productDraft.imageUrl} onChange={(imageUrl)=>setProductDraft((d)=>({...d,imageUrl}))}/>
+              <label>Product name<input required minLength={2} value={productDraft.name} onChange={(e)=>setProductDraft((d)=>({...d,name:e.target.value}))}/></label>
+              <label>Combo price / selling price (₹)<input required type="number" min="0.01" step="0.01" value={productDraft.price} onChange={(e)=>setProductDraft((d)=>({...d,price:e.target.value}))}/></label>
+              <label>MRP (₹, optional)<input type="number" min="0" step="0.01" value={productDraft.mrp} onChange={(e)=>setProductDraft((d)=>({...d,mrp:e.target.value}))}/></label>
+              <label>Quantity / pack size<input value={productDraft.unit} onChange={(e)=>setProductDraft((d)=>({...d,unit:e.target.value}))} placeholder="e.g. 500 g, 2 pieces"/></label>
+              <label>Stock<input type="number" min="0" step="1" value={productDraft.stock} onChange={(e)=>setProductDraft((d)=>({...d,stock:e.target.value}))}/></label>
+              <div style={{display:"flex",gap:8}}><button className="primary" disabled={busy}>{busy?"Saving…":productEditor?"Save product":"Create product"}</button><button type="button" className="secondary" onClick={()=>setProductEditor(false)}>Cancel</button></div>
+            </form>}
+            {catalog===null?<small>Loading catalog…</small>:!catalog.length?<small>No products for this service yet.</small>:
+              <details className="item-picker-dropdown">
+                <summary>Choose products · {form.productIds.length} selected</summary>
+                <div className="item-picker-options">{catalog.map((p)=><div key={p.id} className="checkbox-label item-picker-row">
+                  <input type="checkbox" checked={form.productIds.includes(p.id)} onChange={()=>toggleProduct(p.id)}/>
+                  <span style={{flex:1}}>{p.name} <small>{p.unit?`${p.unit} · `:""}Combo ₹{p.price}{p.mrp!=null?` · MRP ₹${p.mrp}`:""} · stock {p.stock}</small></span>
+                  <button type="button" className="secondary" onClick={()=>{setProductEditor(p);setProductDraft({name:p.name,price:String(p.price),mrp:p.mrp!=null?String(p.mrp):"",stock:String(p.stock),unit:p.unit??"",imageUrl:p.imageUrl??""});}}>Edit</button>
+                  <button type="button" className="danger" disabled={busy} onClick={()=>void removeCatalogProduct(p)}>Delete</button>
+                </div>)}</div>
+              </details>}
           </fieldset>}
     </>}
     {error&&<p className="auth-error">{error}</p>}
@@ -2040,7 +2380,7 @@ export default function Home(){
   const isTelecaller=role==="TELECALLER";
   let content:React.ReactNode;
   if(isAdmin){
-    content=<Admin state={state} act={act} busy={busy} setOrdersPage={setOrdersPage}/>;
+    content=<Admin state={state} act={act} busy={busy} setOrdersPage={setOrdersPage} reload={()=>void retry(true)}/>;
   }else if(isTelecaller){
     if(state.actor.mustChangePassword){
       content=<ForcePasswordChange onDone={()=>void retry()}/>;
