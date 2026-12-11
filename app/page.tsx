@@ -983,12 +983,14 @@ function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:s
 }
 
 function EditVendorForm({restaurant,onSaved}:{restaurant:AdminRestaurant;onSaved:()=>void}){
-  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent)});
+  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",latitude:String(restaurant.latitude),longitude:String(restaurant.longitude),commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent)});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
-      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent)})});
+      const latitude=Number(form.latitude),longitude=Number(form.longitude);
+      if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)throw new Error("Enter valid coordinates (latitude −90 to 90, longitude −180 to 180).");
+      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,latitude,longitude,commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent)})});
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Could not save this vendor");}finally{setBusy(false);}
   };
@@ -997,8 +999,10 @@ function EditVendorForm({restaurant,onSaved}:{restaurant:AdminRestaurant;onSaved
     <label>Business name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
     <label>Address<input required value={form.address} onChange={(e)=>setForm({...form,address:e.target.value})}/></label>
     <label>Area<input required value={form.area} onChange={(e)=>setForm({...form,area:e.target.value})}/></label>
+    <label>Vendor location latitude<input required type="number" min="-90" max="90" step="any" inputMode="decimal" value={form.latitude} onChange={(e)=>setForm({...form,latitude:e.target.value})} placeholder="e.g. 16.5062"/></label>
+    <label>Vendor location longitude<input required type="number" min="-180" max="180" step="any" inputMode="decimal" value={form.longitude} onChange={(e)=>setForm({...form,longitude:e.target.value})} placeholder="e.g. 80.6480"/></label>
     <label>Commission rate (%)<input type="number" min="0" max="100" step="0.1" placeholder="Platform default" value={form.commissionPercent} onChange={(e)=>setForm({...form,commissionPercent:e.target.value})}/></label>
-    <p className="muted-note">Changing address or area re-derives the map location automatically.</p>
+    <p className="muted-note">These coordinates are saved as this vendor’s fixed location and remain saved until you edit them again. No live GPS is used.</p>
     {error&&<p className="auth-error">{error}</p>}
     <button className="primary" disabled={busy}>{busy?"Saving…":"Save vendor"}</button>
   </form>;
