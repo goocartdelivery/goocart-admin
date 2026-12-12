@@ -914,7 +914,7 @@ function AdminVendors(){
     <div className="directory">{restaurants.map((r)=><article key={r.id} className="vendor-row">
       <div className="vendor-row-head">
         {r.imageUrl?<img src={r.imageUrl} alt="" className="vendor-thumb"/>:<i>{r.name[0]}</i>}
-        <span><b>{r.name}</b><small>Vendor ID {r.id}{r.businessType?` • ${r.businessType}`:""} • {r.address}{r.area?` • ${r.area}`:""} • {r.isOpen?"Open":"Closed"} • {r.status} • {label(r.autoAcceptanceMode)}{r.temporaryBusyMode?" • Busy mode":""}{r.owner?` • Owner: ${r.owner.name} (${r.owner.email})`:" • Unassigned"}</small>{r.owner&&<small>Vendor mobile: {r.owner.phone?<a href={`tel:${r.owner.phone}`}>{r.owner.phone}</a>:"Not provided"}</small>}</span>
+        <span><b>{r.name}</b><small>Vendor ID {r.id}{r.businessType?` • ${r.businessType}`:""} • {r.address}{r.area?` • ${r.area}`:""} • Map pin {Number(r.latitude).toFixed(6)}, {Number(r.longitude).toFixed(6)} • {r.isOpen?"Open":"Closed"} • {r.status} • {label(r.autoAcceptanceMode)}{r.temporaryBusyMode?" • Busy mode":""}{r.owner?` • Owner: ${r.owner.name} (${r.owner.email})`:" • Unassigned"}</small>{r.owner&&<small>Vendor mobile: {r.owner.phone?<a href={`tel:${r.owner.phone}`}>{r.owner.phone}</a>:"Not provided"}</small>}</span>
         <button className="toggle-labelled" onClick={()=>void toggleManual(r)} disabled={busy} title="Require Vendor Order Acceptance">
           <span className={r.manualOrderAcceptance?"toggle on":"toggle"}><i/></span>
           <small>{r.manualOrderAcceptance?"Manual accept ON":"Auto-accept ON"}</small>
@@ -953,12 +953,12 @@ function FlowSteps({steps}:{steps:[string,string,string][]}){return <div classNa
 function AccountCreatedNotice({title,details,onDismiss,action}:{title:string;details:[string,string][];onDismiss:()=>void;action?:{label:string;onClick:()=>void}}){return <div className="auth-form inline-form"><p><b>{title}</b></p><div className="vendor-stats">{details.filter(([,value])=>value).map(([key,value])=><span key={key}><small>{key}</small><b>{value}</b></span>)}</div><div className="vendor-row-actions">{action&&<button type="button" className="primary" onClick={action.onClick}>{action.label}</button>}<button type="button" className="secondary" onClick={onDismiss}>Dismiss</button></div></div>;}
 
 function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:string;address:string;area:string;businessType:string;ownerName:string;username:string;email:string;phone:string;password:string;menuRestaurant:Pick<AdminRestaurant,"id"|"name">})=>void}){
-  const [form,setForm]=useState({name:"",imageUrl:"",area:"",address:"",businessType:"",commissionPercent:"",ownerName:"",ownerUsername:"",ownerEmail:"",ownerPhone:"",initialPassword:"",manualOrderAcceptance:true});
+  const [form,setForm]=useState({name:"",imageUrl:"",area:"",address:"",latitude:"",longitude:"",businessType:"",commissionPercent:"",ownerName:"",ownerUsername:"",ownerEmail:"",ownerPhone:"",initialPassword:"",manualOrderAcceptance:true});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
-      const res=await adminApi<{restaurant:Pick<AdminRestaurant,"id"|"name">}>("/restaurants",{method:"POST",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,businessType:form.businessType||null,commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent),ownerName:form.ownerName,ownerUsername:form.ownerUsername||undefined,ownerEmail:form.ownerEmail,ownerPhone:form.ownerPhone||undefined,initialPassword:form.initialPassword,manualOrderAcceptance:form.manualOrderAcceptance})});
+      const res=await adminApi<{restaurant:Pick<AdminRestaurant,"id"|"name">}>("/restaurants",{method:"POST",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,latitude:form.latitude||undefined,longitude:form.longitude||undefined,businessType:form.businessType||null,commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent),ownerName:form.ownerName,ownerUsername:form.ownerUsername||undefined,ownerEmail:form.ownerEmail,ownerPhone:form.ownerPhone||undefined,initialPassword:form.initialPassword,manualOrderAcceptance:form.manualOrderAcceptance})});
       const record={name:form.name,vendorId:res.restaurant.id,address:form.address,area:form.area,businessType:form.businessType,ownerName:form.ownerName,username:form.ownerUsername,email:form.ownerEmail,phone:form.ownerPhone,password:form.initialPassword,menuRestaurant:res.restaurant};
       onCreated(record);
     }catch(e){setError(e instanceof Error?e.message:"Could not create vendor");}finally{setBusy(false);}
@@ -968,6 +968,12 @@ function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:s
     <label>Business (shop / restaurant) name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
     <label>Address<input required value={form.address} onChange={(e)=>setForm({...form,address:e.target.value})}/></label>
     <label>Area<input required value={form.area} onChange={(e)=>setForm({...form,area:e.target.value})}/></label>
+    <div className="vendor-row-actions" style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <label>Exact latitude<input type="number" step="any" min="-90" max="90" inputMode="decimal" value={form.latitude} onChange={(e)=>setForm({...form,latitude:e.target.value})} placeholder="e.g. 17.117022"/></label>
+      <label>Exact longitude<input type="number" step="any" min="-180" max="180" inputMode="decimal" value={form.longitude} onChange={(e)=>setForm({...form,longitude:e.target.value})} placeholder="e.g. 81.295422"/></label>
+      <button type="button" className="secondary" disabled={busy} onClick={()=>{setError("");if(!navigator.geolocation){setError("This browser does not support location access.");return;}setBusy(true);navigator.geolocation.getCurrentPosition((position)=>{setForm(current=>({...current,latitude:position.coords.latitude.toFixed(6),longitude:position.coords.longitude.toFixed(6)}));setBusy(false);},reason=>{setError(reason.message||"Allow location access and try again.");setBusy(false);},{enableHighAccuracy:true,timeout:15000,maximumAge:0});}}>{busy?"Getting GPS…":"Use current GPS"}</button>
+    </div>
+    <small className="muted-note">GPS fills the exact pin for this business. You can also enter its exact coordinates manually. When coordinates are provided, the customer app uses them for restaurant distance and delivery estimates.</small>
     <label>Business type<input value={form.businessType} onChange={(e)=>setForm({...form,businessType:e.target.value})}/></label>
     <label>Commission rate (%)<input type="number" min="0" max="100" step="0.1" placeholder="Platform default" value={form.commissionPercent} onChange={(e)=>setForm({...form,commissionPercent:e.target.value})}/></label>
     <label>Owner full name<input required value={form.ownerName} onChange={(e)=>setForm({...form,ownerName:e.target.value})}/></label>
@@ -976,21 +982,23 @@ function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:s
     <label>Owner phone<input value={form.ownerPhone} onChange={(e)=>setForm({...form,ownerPhone:e.target.value})}/></label>
     <PasswordField label="Temporary password" value={form.initialPassword} onChange={(value)=>setForm({...form,initialPassword:value})}/>
     <label className="checkbox-label"><input type="checkbox" checked={form.manualOrderAcceptance} onChange={(e)=>setForm({...form,manualOrderAcceptance:e.target.checked})}/>Require vendor order acceptance</label>
-    <p className="muted-note">The vendor ID and map location are generated automatically from the address. A welcome email with the username, email and temporary password is sent to the owner on creation.</p>
+    <p className="muted-note">If exact coordinates are blank, the map pin is estimated from the address. A welcome email with the username, email and temporary password is sent to the owner on creation.</p>
     {error&&<p className="auth-error">{error}</p>}
     <button className="primary" disabled={busy}>{busy?"Creating…":"Create vendor"}</button>
   </form>;
 }
 
 function EditVendorForm({restaurant,onSaved}:{restaurant:AdminRestaurant;onSaved:()=>void}){
-  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",latitude:String(restaurant.latitude),longitude:String(restaurant.longitude),commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent)});
+  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",latitude:restaurant.latitude||restaurant.longitude?String(restaurant.latitude??""):"",longitude:restaurant.latitude||restaurant.longitude?String(restaurant.longitude??""):"",commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent)});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
-      const latitude=Number(form.latitude),longitude=Number(form.longitude);
-      if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)throw new Error("Enter valid coordinates (latitude −90 to 90, longitude −180 to 180).");
-      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,latitude,longitude,commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent)})});
+      const hasLatitude=form.latitude.trim()!=="",hasLongitude=form.longitude.trim()!=="";
+      if(hasLatitude!==hasLongitude)throw new Error("Enter both latitude and longitude, or leave both blank.");
+      const latitude=hasLatitude?Number(form.latitude):undefined,longitude=hasLongitude?Number(form.longitude):undefined;
+      if(hasLatitude&&(!Number.isFinite(latitude)||latitude! < -90||latitude! > 90||!Number.isFinite(longitude)||longitude! < -180||longitude! > 180))throw new Error("Enter valid coordinates (latitude −90 to 90, longitude −180 to 180).");
+      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,latitude:form.latitude===""?undefined:Number(form.latitude),longitude:form.longitude===""?undefined:Number(form.longitude),commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent)})});
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Could not save this vendor");}finally{setBusy(false);}
   };
@@ -999,10 +1007,13 @@ function EditVendorForm({restaurant,onSaved}:{restaurant:AdminRestaurant;onSaved
     <label>Business name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
     <label>Address<input required value={form.address} onChange={(e)=>setForm({...form,address:e.target.value})}/></label>
     <label>Area<input required value={form.area} onChange={(e)=>setForm({...form,area:e.target.value})}/></label>
-    <label>Vendor location latitude<input required type="number" min="-90" max="90" step="any" inputMode="decimal" value={form.latitude} onChange={(e)=>setForm({...form,latitude:e.target.value})} placeholder="e.g. 16.5062"/></label>
-    <label>Vendor location longitude<input required type="number" min="-180" max="180" step="any" inputMode="decimal" value={form.longitude} onChange={(e)=>setForm({...form,longitude:e.target.value})} placeholder="e.g. 80.6480"/></label>
+    <div className="vendor-row-actions" style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <label>Exact latitude<input type="number" step="any" min="-90" max="90" inputMode="decimal" value={form.latitude} onChange={(e)=>setForm({...form,latitude:e.target.value})}/></label>
+      <label>Exact longitude<input type="number" step="any" min="-180" max="180" inputMode="decimal" value={form.longitude} onChange={(e)=>setForm({...form,longitude:e.target.value})}/></label>
+      <button type="button" className="secondary" disabled={busy} onClick={()=>{setError("");if(!navigator.geolocation){setError("This browser does not support location access.");return;}setBusy(true);navigator.geolocation.getCurrentPosition((position)=>{setForm(current=>({...current,latitude:position.coords.latitude.toFixed(6),longitude:position.coords.longitude.toFixed(6)}));setBusy(false);},reason=>{setError(reason.message||"Allow location access and try again.");setBusy(false);},{enableHighAccuracy:true,timeout:15000,maximumAge:0});}}>{busy?"Getting GPS…":"Use current GPS"}</button>
+    </div>
     <label>Commission rate (%)<input type="number" min="0" max="100" step="0.1" placeholder="Platform default" value={form.commissionPercent} onChange={(e)=>setForm({...form,commissionPercent:e.target.value})}/></label>
-    <p className="muted-note">These coordinates are saved as this vendor’s fixed location and remain saved until you edit them again. No live GPS is used.</p>
+    <p className="muted-note">Saving exact coordinates updates the business map pin. If you leave them blank, changing the address or area re-derives the pin automatically.</p>
     {error&&<p className="auth-error">{error}</p>}
     <button className="primary" disabled={busy}>{busy?"Saving…":"Save vendor"}</button>
   </form>;
@@ -1760,10 +1771,11 @@ function AdminOrderDetail({orderId,liveOrder,act,busy:globalBusy,onChanged}:{ord
 
 type AdminPricingSettings = { deliveryFee:number; platformFee:number; taxRatePercent:number; restaurantDiscountThreshold:number; restaurantDiscountAmount:number; vendorCommissionPercent:number; deliveryPartnerPayout:number };
 type AdminCoupon = { id:string; code:string; title:string; description:string; type:"PERCENT"|"FLAT"|"FREE_DELIVERY"; value:number; minOrder:number; maxDiscount:number|null; active:boolean; targetRestaurantIds:string[]; targetFoodItemIds:string[]; showOnHome:boolean };
-type AdminServicePricing = { service:"Bike Taxi"|"Parcel"; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
+type AdminServicePricing = { service:"Bike Taxi"|"Parcel"; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number; firstRidePromoEnabled?:boolean; firstRidePromoTotal?:number; firstRidePromoMaxKm?:number };
 type BannerServiceKey = "FOOD"|"GROCERY"|"VEGETABLES"|"MART"|"MEDICINE"|"BIKE_TAXI"|"PARCEL";
-type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FIXED_PRICE"|"FREE_DELIVERY"|"BUY_X_GET_Y";
-type AdminBanner = { id:string; service:BannerServiceKey; imageUrl:string; title:string; subtitle:string; linkType:"NONE"|"RESTAURANT"|"SERVICE"|"PRODUCTS"; linkTargetId:string|null; productIds?:string[]; dealType?:BannerDealType; dealValue?:number; buyQty?:number; getQty?:number; dealLabel?:string; maxCustomers?:number; claimsCount?:number; remainingCustomers?:number|null; endsAt?:string|null; offerOpen?:boolean; active:boolean; sortOrder:number };
+type AdminFoodGiftTier = { minimumOrder:number; bottleSizeMl:250|500|1000; gifts:{restaurantId:string;foodItemId:string;variantKey:string|null}[] };
+type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FIXED_PRICE"|"FREE_DELIVERY"|"BUY_X_GET_Y"|"FOOD_GIFT_TIERS";
+type AdminBanner = { id:string; service:BannerServiceKey; imageUrl:string; title:string; subtitle:string; linkType:"NONE"|"RESTAURANT"|"SERVICE"|"PRODUCTS"; linkTargetId:string|null; productIds?:string[]; dealType?:BannerDealType; dealValue?:number; buyQty?:number; getQty?:number; giftTiers?:AdminFoodGiftTier[]; dealLabel?:string; maxCustomers?:number; claimsCount?:number; remainingCustomers?:number|null; endsAt?:string|null; offerOpen?:boolean; active:boolean; sortOrder:number };
 const BANNER_DEAL_PRESETS:{value:string;label:string;dealType:BannerDealType;dealValue?:number;buyQty?:number;getQty?:number}[] = [
   {value:"NONE",label:"No extra discount (items only)",dealType:"NONE"},
   {value:"FREE_DELIVERY",label:"Free delivery",dealType:"FREE_DELIVERY"},
@@ -1798,7 +1810,7 @@ const BANNER_SERVICE_OPTIONS:{value:BannerServiceKey;label:string}[] = [
 const BANNER_OFFER_SERVICES:BannerServiceKey[] = ["FOOD","GROCERY","VEGETABLES","MART","MEDICINE"];
 const bannerServiceToProductService = (s:BannerServiceKey) => ({GROCERY:"Grocery",VEGETABLES:"Vegetables",MART:"Mart",MEDICINE:"Medicine",FOOD:"",BIKE_TAXI:"",PARCEL:""} as Record<BannerServiceKey,string>)[s];
 const bannerServiceLabel = (s:string) => BANNER_SERVICE_OPTIONS.find((o)=>o.value===s)?.label ?? s;
-type AdminFoodItemOption = { id:string; name:string; price:number; restaurantId:string; restaurantName:string; veg:boolean };
+type AdminFoodItemOption = { id:string; name:string; price:number; restaurantId:string; restaurantName:string; veg:boolean; variants?:{key:string;name:string;price:number}[] };
 type AdminSupportTicket = { id:string; ticketNumber:string; customerId:string; customerName:string; customerContact:string; orderId:string|null; orderNumber:string|null; orderStatus:string|null; category:string; subject:string; message:string; status:"OPEN"|"IN_PROGRESS"|"RESOLVED"|"CLOSED"; createdAt:string; updatedAt:string };
 
 type FinanceData = {
@@ -1955,6 +1967,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     dealValue:String(banner?.dealValue??10),
     buyQty:String(banner?.buyQty??1),
     getQty:String(banner?.getQty??1),
+    giftTiers:(banner?.giftTiers?.length?banner.giftTiers:[{minimumOrder:399,bottleSizeMl:250 as const,gifts:[]},{minimumOrder:799,bottleSizeMl:500 as const,gifts:[]},{minimumOrder:999,bottleSizeMl:1000 as const,gifts:[]}]) as AdminFoodGiftTier[],
     maxCustomers:String(banner?.maxCustomers??20),
     endsAt:banner?.endsAt?banner.endsAt.slice(0,16):"",
     sortOrder:String(banner?.sortOrder??0),
@@ -1967,7 +1980,8 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
   const [error,setError]=useState("");
 
   useEffect(()=>{
-    if(form.linkType!=="PRODUCTS"||!BANNER_OFFER_SERVICES.includes(form.service)){
+    const needsFoodMenu=form.service==="FOOD"&&(form.linkType==="PRODUCTS"||form.dealType==="FOOD_GIFT_TIERS");
+    if(!needsFoodMenu&&!(form.linkType==="PRODUCTS"&&BANNER_OFFER_SERVICES.includes(form.service))){
       setCatalog([]);
       setFoodItems([]);
       return;
@@ -2036,6 +2050,15 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     }));
   };
 
+  const giftRestaurants=[...new Map((foodItems??[]).map((item)=>[item.restaurantId,{id:item.restaurantId,name:item.restaurantName}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const giftSelection=(gift:{foodItemId:string;variantKey:string|null})=>`${gift.foodItemId}::${gift.variantKey??""}`;
+  const setGiftItem=(tierIndex:number,restaurantId:string,value:string)=>{
+    const [foodItemId,variantKeyRaw]=value.split("::");
+    const gift={restaurantId,foodItemId,variantKey:variantKeyRaw||null};
+    setForm((current)=>({...current,giftTiers:current.giftTiers.map((tier,index)=>index!==tierIndex?tier:{...tier,gifts:[...tier.gifts.filter((row)=>row.restaurantId!==restaurantId),...(foodItemId?[gift]:[])]})}));
+  };
+  const allGiftItemsMapped=Boolean(foodItems?.length&&form.giftTiers.every((tier)=>giftRestaurants.every((restaurant)=>tier.gifts.some((gift)=>gift.restaurantId===restaurant.id))));
+
   const canSubmit=Boolean(
     form.imageUrl.startsWith("http") &&
     (form.linkType!=="PRODUCTS" || (BANNER_OFFER_SERVICES.includes(form.service) && form.productIds.length>0)) &&
@@ -2043,7 +2066,8 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     (form.linkType!=="SERVICE" || form.linkTargetId.trim()) &&
     (form.linkType!=="PRODUCTS" || form.dealType!=="PERCENT_OFF" || (Number(form.dealValue)>0 && Number(form.dealValue)<=100)) &&
     (form.linkType!=="PRODUCTS" || form.dealType!=="FLAT_OFF" || Number(form.dealValue)>0) &&
-    (form.linkType!=="PRODUCTS" || form.dealType!=="FIXED_PRICE" || (form.service!=="FOOD" && form.productIds.length===15 && Number(form.dealValue)>0)),
+    (form.linkType!=="PRODUCTS" || form.dealType!=="FIXED_PRICE" || (form.service!=="FOOD" && form.productIds.length===15 && Number(form.dealValue)>0)) &&
+    (form.dealType!=="FOOD_GIFT_TIERS" || (form.service==="FOOD"&&form.linkType==="NONE"&&allGiftItemsMapped&&form.giftTiers.every((tier)=>tier.minimumOrder>0))),
   );
 
   const submit=async(e:React.FormEvent)=>{e.preventDefault();
@@ -2069,6 +2093,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       setError("A fixed-price combo needs exactly 15 selected store products and a combo total above ₹0.");
       return;
     }
+    if(form.dealType==="FOOD_GIFT_TIERS"&&!allGiftItemsMapped){setError("Map a matching drink menu item for every restaurant and all three sizes before saving this banner.");return;}
     setBusy(true);setError("");
     const body={
       service:form.service,
@@ -2078,12 +2103,13 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       linkType:form.linkType,
       linkTargetId:form.linkType==="NONE"||form.linkType==="PRODUCTS"?null:form.linkTargetId.trim()||null,
       productIds:form.linkType==="PRODUCTS"?form.productIds:[],
-      dealType:form.linkType==="PRODUCTS"?form.dealType:"NONE",
+      dealType:form.dealType==="FOOD_GIFT_TIERS"?"FOOD_GIFT_TIERS":form.linkType==="PRODUCTS"?form.dealType:"NONE",
       dealValue:form.linkType==="PRODUCTS"?Number(form.dealValue)||0:0,
       buyQty:form.linkType==="PRODUCTS"?Math.max(1,Math.floor(Number(form.buyQty)||1)):1,
       getQty:form.linkType==="PRODUCTS"?Math.max(1,Math.floor(Number(form.getQty)||1)):1,
+      giftTiers:form.dealType==="FOOD_GIFT_TIERS"?form.giftTiers:[],
       maxCustomers:form.linkType==="PRODUCTS"?Math.max(0,Math.floor(Number(form.maxCustomers)||0)):0,
-      endsAt:form.linkType==="PRODUCTS"&&form.endsAt?new Date(form.endsAt).toISOString():null,
+      endsAt:(form.linkType==="PRODUCTS"||form.dealType==="FOOD_GIFT_TIERS")&&form.endsAt?new Date(form.endsAt).toISOString():null,
       sortOrder:Number(form.sortOrder)||0,
     };
     try{
@@ -2094,7 +2120,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
   };
   return <form className="auth-form inline-form" onSubmit={(e)=>void submit(e)}>
     <label>Service category
-      <select value={form.service} onChange={(e)=>setForm({...form,service:e.target.value as BannerServiceKey,productIds:[]})}>
+      <select value={form.service} onChange={(e)=>setForm({...form,service:e.target.value as BannerServiceKey,productIds:[],...(e.target.value!=="FOOD"&&form.dealType==="FOOD_GIFT_TIERS"?{dealType:"NONE" as BannerDealType}: {})})}>
         {BANNER_SERVICE_OPTIONS.map((o)=><option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>
@@ -2103,13 +2129,42 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     <label>Subtitle (optional)<input value={form.subtitle} onChange={(e)=>setForm({...form,subtitle:e.target.value})} placeholder="e.g. First 20 customers only"/></label>
     <label>Display order<input type="number" value={form.sortOrder} onChange={(e)=>setForm({...form,sortOrder:e.target.value})} placeholder="0"/></label>
     <label>Tapping this banner opens
-      <select value={form.linkType} onChange={(e)=>setForm({...form,linkType:e.target.value as AdminBanner["linkType"],linkTargetId:"",productIds:[]})}>
+      <select value={form.linkType} onChange={(e)=>setForm({...form,linkType:e.target.value as AdminBanner["linkType"],linkTargetId:"",productIds:[],...(e.target.value==="PRODUCTS"&&form.dealType==="FOOD_GIFT_TIERS"?{dealType:"NONE" as BannerDealType}: {})})}>
         <option value="PRODUCTS">Offered products (recommended)</option>
         <option value="NONE">Nothing (display only)</option>
         <option value="RESTAURANT">A restaurant</option>
         <option value="SERVICE">A service tab</option>
       </select>
     </label>
+    {form.service==="FOOD"&&<label>Food purchase offer
+      <select value={form.dealType==="FOOD_GIFT_TIERS"?"FOOD_GIFT_TIERS":"NONE"} onChange={(e)=>setForm((current)=>e.target.value==="FOOD_GIFT_TIERS"?{...current,linkType:"NONE",linkTargetId:"",productIds:[],dealType:"FOOD_GIFT_TIERS"}:{...current,dealType:current.dealType==="FOOD_GIFT_TIERS"?"NONE":current.dealType})}>
+        <option value="NONE">No automatic gift</option>
+        <option value="FOOD_GIFT_TIERS">Free drink by order total · all restaurants</option>
+      </select>
+    </label>}
+    {form.dealType==="FOOD_GIFT_TIERS"&&<fieldset className="target-picker">
+      <legend>Free drink tiers · every restaurant</legend>
+      <p>Gift one drink from the selected restaurant menu. Order thresholds use the food item subtotal before discounts. The restaurant provides the gift; the customer pays ₹0 for it.</p>
+      {foodItems===null?<small>Loading food menus…</small>:!giftRestaurants.length?<p className="auth-error">Add an available food menu item for each restaurant before setting this offer.</p>:
+        form.giftTiers.map((tier,tierIndex)=><section key={tier.bottleSizeMl} className="panel" style={{margin:"10px 0",padding:12}}>
+          <div style={{display:"flex",gap:12,alignItems:"end",flexWrap:"wrap"}}>
+            <strong style={{minWidth:75}}>{tier.bottleSizeMl===1000?"1 L":`${tier.bottleSizeMl} ml`}</strong>
+            <label>Minimum food subtotal (₹)<input type="number" min="1" step="1" value={tier.minimumOrder} onChange={(e)=>setForm((current)=>({...current,giftTiers:current.giftTiers.map((row,index)=>index===tierIndex?{...row,minimumOrder:Number(e.target.value)}:row)}))}/></label>
+            <small>{tier.gifts.length}/{giftRestaurants.length} restaurants mapped</small>
+          </div>
+          <div className="item-picker-options" style={{maxHeight:250,marginTop:10}}>{giftRestaurants.map((restaurant)=>{
+            const selected=tier.gifts.find((gift)=>gift.restaurantId===restaurant.id);
+            const selectedValue=selected?giftSelection(selected):"";
+            const options=(foodItems??[]).filter((item)=>item.restaurantId===restaurant.id).flatMap((item)=>[
+              {value:`${item.id}::`,label:`${item.name} · ₹${item.price}`},
+              ...(item.variants??[]).map((variant)=>({value:`${item.id}::${variant.key}`,label:`${item.name} — ${variant.name} · ₹${variant.price}`})),
+            ]);
+            return <label key={restaurant.id}>{restaurant.name}<select value={selectedValue} onChange={(e)=>setGiftItem(tierIndex,restaurant.id,e.target.value)}><option value="">Choose {tier.bottleSizeMl===1000?"1 L":`${tier.bottleSizeMl} ml`} menu item</option>{options.map((option)=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
+          })}</div>
+        </section>)}
+      }
+      <label>Offer ends at (optional)<input type="datetime-local" value={form.endsAt} onChange={(e)=>setForm({...form,endsAt:e.target.value})}/></label>
+    </fieldset>}
     {form.linkType==="RESTAURANT"&&<label>Restaurant ID<input value={form.linkTargetId} onChange={(e)=>setForm({...form,linkTargetId:e.target.value})} placeholder="Paste the restaurant's ID from the Vendors page"/></label>}
     {form.linkType==="SERVICE"&&<label>Service
       <select value={form.linkTargetId} onChange={(e)=>setForm({...form,linkTargetId:e.target.value})}>
@@ -2252,7 +2307,7 @@ function ServicePricingPanel(){
   const [error,setError]=useState("");
   const load=useCallback(async()=>{try{const r=await adminApi<{pricing:AdminServicePricing[]}>("/service-pricing");setRows(r.pricing.filter((row)=>row.service==="Bike Taxi"||row.service==="Parcel"));setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load service pricing");}},[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);return()=>clearTimeout(initial);},[load]);
-  const update=(service:AdminServicePricing["service"],field:keyof Omit<AdminServicePricing,"service">,value:number)=>setRows((current)=>current?.map((row)=>row.service===service?{...row,[field]:value}:row)??null);
+  const update=(service:AdminServicePricing["service"],field:keyof Omit<AdminServicePricing,"service">,value:number|boolean)=>setRows((current)=>current?.map((row)=>row.service===service?{...row,[field]:value}:row)??null);
   const save=async(row:AdminServicePricing)=>{setBusy(row.service);setError("");try{await adminApi(`/service-pricing/${encodeURIComponent(row.service)}`,{method:"PATCH",body:JSON.stringify(row)});await load();}catch(e){setError(e instanceof Error?e.message:"Could not save service pricing");}finally{setBusy(null);}};
   if(!rows)return <div className="inline-form"><p className="muted-note">{error||"Loading ride and parcel pricing…"}</p></div>;
   return <div className="auth-form inline-form">
@@ -2265,6 +2320,11 @@ function ServicePricingPanel(){
       <label>Per km ₹<input type="number" min={0} step="1" value={row.perKm} onChange={(e)=>update(row.service,"perKm",Number(e.target.value))}/></label>
       <label>Fee ₹<input type="number" min={0} step="1" value={row.platformFee} onChange={(e)=>update(row.service,"platformFee",Number(e.target.value))}/></label>
       <label>Payout %<input type="number" min={0} max={100} step="0.1" value={row.partnerPayoutPercent} onChange={(e)=>update(row.service,"partnerPayoutPercent",Number(e.target.value))}/></label>
+      {row.service==="Bike Taxi"&&<>
+        <label className="checkbox-label"><input type="checkbox" checked={row.firstRidePromoEnabled!==false} onChange={(e)=>update(row.service,"firstRidePromoEnabled",e.target.checked)}/>First ride promo enabled</label>
+        <label>First ride customer total (₹)<input type="number" min={0} step="1" value={row.firstRidePromoTotal??9} onChange={(e)=>update(row.service,"firstRidePromoTotal",Number(e.target.value))}/></label>
+        <label>Maximum eligible distance (km)<input type="number" min={0} step="0.1" value={row.firstRidePromoMaxKm??3} onChange={(e)=>update(row.service,"firstRidePromoMaxKm",Number(e.target.value))}/></label>
+      </>}
       <button className="secondary" disabled={busy===row.service} onClick={()=>void save(row)}>{busy===row.service?"Saving…":"Save"}</button>
     </article>)}</div>
   </div>;
