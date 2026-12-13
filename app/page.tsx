@@ -214,6 +214,48 @@ function OrdersTable({orders,act,busy,reload}:{orders:Order[];act:(x:Record<stri
 function toAdminLiveOrder(order:Order):AdminLiveOrder{return {id:order.id,orderNumber:order.reference,customerName:order.customer,restaurantName:order.vendor,status:order.status,total:order.total,paymentStatus:"UNKNOWN",deliveryOfferStatus:order.partner?"ASSIGNED":"NONE",partner:order.partner?{id:order.partner_id??"",name:order.partner,phone:null,latitude:null,longitude:null,locationUpdatedAt:null}:null,createdAt:order.created_at,estimatedDeliveryMinutes:0};}
 function OrderAction({order,act,busy}:{order:Order;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){if(terminalStatuses.includes(order.status))return null;return <button className="danger" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"CANCELLED_BY_ADMIN"})}>Cancel</button>;}
 
+function ServiceOrdersTable({orders,act,busy,reload}:{orders:Order[];act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;reload:()=>void}){
+  const [partners,setPartners]=useState<PhonePartner[]>([]);
+  const [selected,setSelected]=useState<Record<string,string>>({});
+  const [assigning,setAssigning]=useState<string|null>(null);
+  const [error,setError]=useState("");
+  const loadPartners=useCallback(async()=>{try{const result=await adminApi<{partners:PhonePartner[]}>("/partners");setPartners(result.partners);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load delivery partners");}},[]);
+  useEffect(()=>{let cancelled=false;const load=async()=>{try{const result=await adminApi<{partners:PhonePartner[]}>("/partners");if(!cancelled)setPartners(result.partners);}catch(e){if(!cancelled)setError(e instanceof Error?e.message:"Could not load delivery partners");}};void load();const timer=setInterval(()=>void load(),8000);return()=>{cancelled=true;clearInterval(timer);};},[]);
+  const available=partners.filter((partner)=>partner.status==="ACTIVE"&&partner.partnerApprovalStatus==="APPROVED"&&partner.partnerOnline&&!partner.partnerBusy);
+  const assign=async(order:Order)=>{
+    const partnerId=selected[order.id];if(!partnerId)return;
+    setAssigning(order.id);setError("");
+    try{
+      await adminApi(`/service-orders/${order.id}/assign-partner`,{method:"POST",body:JSON.stringify({partnerId})});
+      setSelected((current)=>({...current,[order.id]:""}));
+      await loadPartners();
+      reload();
+    }catch(e){setError(e instanceof Error?e.message:"Could not assign rider");}
+    finally{setAssigning(null);}
+  };
+  return <>
+    {error&&<p className="auth-error">{error}</p>}
+    <div className="ops-table">
+      <div className="ops-row ops-head"><span>REFERENCE</span><span>DETAILS</span><span>STATUS</span><span>VALUE</span><span>RIDER / ACTION</span></div>
+      {orders.map((order)=><div className="ops-row" key={order.id}>
+        <b>{order.reference}</b><span>{order.customer}<small>{order.service} • {orderSummary(order)}</small></span><Status value={order.status}/><strong>{money(order.total)}</strong>
+        <div className="row-actions" style={{display:"grid",gap:6}}>
+          {order.partner_id?<span>{order.partner||"Rider assigned"}</span>:order.status==="READY_FOR_PICKUP"?<>
+            <select aria-label={`Choose rider for ${order.reference}`} disabled={!available.length||assigning===order.id} value={selected[order.id]??""} onChange={(event)=>setSelected((current)=>({...current,[order.id]:event.target.value}))}>
+              <option value="">{available.length?"Select online rider…":"No available riders"}</option>
+              {available.map((partner)=><option key={partner.id} value={partner.id}>{partner.name}{partner.phone?` · ${partner.phone}`:""}</option>)}
+            </select>
+            <button className="primary" disabled={!selected[order.id]||assigning===order.id} onClick={()=>void assign(order)}>{assigning===order.id?"Assigning…":"Assign rider"}</button>
+          </>:<span>Waiting for pickup</span>}
+          {!terminalStatuses.includes(order.status)&&<button className="danger" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"CANCELLED_BY_ADMIN"})}>Cancel</button>}
+        </div>
+      </div>)}
+      {!orders.length&&<Empty title="No matching work" copy="New ride and parcel requests will appear here."/>}
+    </div>
+    {orders.some((order)=>order.status==="READY_FOR_PICKUP"&&!order.partner_id)&&!available.length&&<p className="muted-note">Requests stay unassigned until an active, approved rider is online and available.</p>}
+  </>;
+}
+
 function Pager({meta,onPage,busy}:{meta?:PageMeta;onPage:(page:number)=>void;busy:boolean}){
   if(!meta||meta.total<=meta.limit) return null;
   const pages=Math.max(1,Math.ceil(meta.total/meta.limit));
@@ -238,7 +280,7 @@ function Admin({state,act,busy,setOrdersPage,reload}:{state:Snapshot;act:(x:Reco
   },[page]);
   const orders=state.orders;const ordersMeta=state.pagination?.orders;const gmv=orders.reduce((s,x)=>s+x.total,0);const active=orders.filter((x)=>!terminalStatuses.includes(x.status));const rides=orders.filter((x)=>x.service==="Bike Taxi");const parcels=orders.filter((x)=>x.service==="Parcel");const orderCount=ordersMeta?.total??orders.length;return <Shell page={page} setPage={setPage} state={state}>{page==="Dashboard"&&<><div className="overview"><span><small>Command center</small><h2>Operations at a glance.</h2></span><b>LIVE DATA · AUTO REFRESH 10 SEC</b></div><Kpis items={[[money(gmv),"Page GMV","This page"],[String(orderCount),"Total orders & jobs","All pages"],[String(active.length),"Active on page","Now"],[String(state.services.filter((x)=>x.enabled).length),"Enabled services","of 7"]]}/>
 <section className="panel"><div><span><h2>Live operations</h2><small>Live database feed · refreshes every 10 seconds</small></span><button className="secondary" disabled={busy} onClick={reload}>Refresh now</button></div><OrdersTable orders={active.slice(0,7)} act={act} busy={busy} reload={reload}/></section></>}{page==="Live Orders"&&<AdminLiveOrders act={act} busy={busy}/>}{page==="Orders"&&<AdminOrdersPage orders={orders} ordersMeta={ordersMeta} act={act} busy={busy} setOrdersPage={setOrdersPage} reload={reload}/>}
-{page==="Live Operations"&&<WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Operations" copy="Live database feed · refreshes every 10 seconds. Manage food orders and intervene when needed."><OrdersTable orders={active} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Rides"&&<WorkspacePage eyebrow="RIDE ENGINE" title="Bike taxi" copy="Ride requests, driver assignments and completions."><OrdersTable orders={rides} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Parcels"&&<WorkspacePage eyebrow="PARCEL ENGINE" title="Parcel operations" copy="Pickup, transit and delivery verification."><OrdersTable orders={parcels} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Catalog"&&<AdminCatalog act={act} busy={busy}/>} {page==="Banners"&&<AdminBanners/>} {page==="Discounts & Pricing"&&<AdminDiscounts/>} {page==="Automation"&&<AdminAutomation/>} {page==="Settings"&&<AdminSettings state={state} act={act}/>} {page==="Finance"&&<AdminFinance/>} {page==="Vendors"&&<AdminVendors/>} {page==="Delivery Partners"&&<AdminPartners/>} {page==="Telecallers"&&<AdminTelecallers/>} {page==="Customers"&&<AdminCustomers/>} {page==="Support"&&<AdminSupport/>} {page==="Reports"&&<StatsPage title="Performance reports" stats={allServices.map((x)=>{const rows=orders.filter((o)=>o.service===x);return [x,`${rows.length} orders • ${money(rows.reduce((s,o)=>s+o.total,0))}`];})}/>}</Shell>}
+{page==="Live Operations"&&<WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Operations" copy="Live database feed · refreshes every 10 seconds. Manage food orders and intervene when needed."><OrdersTable orders={active} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Rides"&&<WorkspacePage eyebrow="RIDE ENGINE" title="Bike taxi" copy="Ride requests, driver assignments and completions."><ServiceOrdersTable orders={rides} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Parcels"&&<WorkspacePage eyebrow="PARCEL ENGINE" title="Parcel operations" copy="Parcel requests, driver assignments and completions."><ServiceOrdersTable orders={parcels} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Catalog"&&<AdminCatalog act={act} busy={busy}/>} {page==="Banners"&&<AdminBanners/>} {page==="Discounts & Pricing"&&<AdminDiscounts/>} {page==="Automation"&&<AdminAutomation/>} {page==="Settings"&&<AdminSettings state={state} act={act}/>} {page==="Finance"&&<AdminFinance/>} {page==="Vendors"&&<AdminVendors/>} {page==="Delivery Partners"&&<AdminPartners/>} {page==="Telecallers"&&<AdminTelecallers/>} {page==="Customers"&&<AdminCustomers/>} {page==="Support"&&<AdminSupport/>} {page==="Reports"&&<StatsPage title="Performance reports" stats={allServices.map((x)=>{const rows=orders.filter((o)=>o.service===x);return [x,`${rows.length} orders • ${money(rows.reduce((s,o)=>s+o.total,0))}`];})}/>}</Shell>}
 
 function ForcePasswordChange({onDone}:{onDone:()=>void}){
   const [currentPassword,setCurrentPassword]=useState("");
@@ -2162,7 +2204,6 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
             return <label key={restaurant.id}>{restaurant.name}<select value={selectedValue} onChange={(e)=>setGiftItem(tierIndex,restaurant.id,e.target.value)}><option value="">Choose {tier.bottleSizeMl===1000?"1 L":`${tier.bottleSizeMl} ml`} menu item</option>{options.map((option)=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
           })}</div>
         </section>)}
-      }
       <label>Offer ends at (optional)<input type="datetime-local" value={form.endsAt} onChange={(e)=>setForm({...form,endsAt:e.target.value})}/></label>
     </fieldset>}
     {form.linkType==="RESTAURANT"&&<label>Restaurant ID<input value={form.linkTargetId} onChange={(e)=>setForm({...form,linkTargetId:e.target.value})} placeholder="Paste the restaurant's ID from the Vendors page"/></label>}
