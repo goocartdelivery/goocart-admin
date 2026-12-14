@@ -20,7 +20,7 @@ const telecallerNav:string[] = ["Orders","Live Orders"];
 const commerce:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat"];
 const allServices:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat","Bike Taxi","Parcel"];
 type CatalogCategoryRow={id:string;service?:Service;key:string;label:string;imageUrl?:unknown;image?:unknown;image_url?:unknown;icon?:unknown;photo?:unknown;images?:unknown;sortOrder:number};
-const PRODUCT_SERVICE_KEYS:Service[]=["Grocery","Vegetables","Mart","Medicine","Meat"];
+function catalogServiceName(category:CatalogCategoryRow):Service{return (category.label?.trim()||category.key) as Service;}
 const API_IMAGE_ORIGIN="https://api.goocartindia.com";
 function findImageValue(value:unknown,depth=0):string{if(depth>5||value==null)return "";if(typeof value==="string")return value.trim();if(Array.isArray(value)){for(const item of value){const result=findImageValue(item,depth+1);if(result)return result;}return "";}if(typeof value!=="object")return "";const record=value as Record<string,unknown>;for(const key of ["url","src","secure_url","secureUrl","publicUrl","imageUrl","image_url","image","icon","photo","images","thumbnail","path"]){const result=findImageValue(record[key],depth+1);if(result)return result;}return "";}
 function imageSource(value:unknown){const source=findImageValue(value);if(!source)return "";if(/^data:image\//i.test(source)||/^blob:/i.test(source))return source;if(/^https?:\/\//i.test(source))return source;if(source.startsWith("//"))return `https:${source}`;if(/^[a-z][a-z\d+.-]*:/i.test(source))return "";return new URL(source.replace(/^\.\/?/,"").replace(/^\/+/,""),`${API_IMAGE_ORIGIN}/`).toString();}
@@ -344,7 +344,8 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
   const loadProducts=useCallback(async(svc:Service,cat:string|null)=>{setLoading(true);setError("");try{const params=new URLSearchParams({service:svc});if(cat!==null)params.set("category",cat);const result=await adminApi<{products:CatalogProduct[]}>(`/products?${params}`);setProducts(result.products);}catch(e){setProducts([]);setError(e instanceof Error?e.message:"Could not load products.");}finally{setLoading(false);}},[]);
   useEffect(()=>{const timer=setTimeout(()=>void loadCategories(),0);return()=>clearTimeout(timer);},[loadCategories]);
   useEffect(()=>{if(!service){setSubcategories([]);setSubcategoryService(null);setLoadingCategories(false);return;}let cancelled=false;setLoadingCategories(true);setSubcategoryService(null);void adminApi<{categories:CatalogCategoryRow[]}>(`/product-categories?service=${encodeURIComponent(service)}`).then((result)=>{if(!cancelled){setSubcategories(result.categories);setSubcategoryService(service);}}).catch((e)=>{if(!cancelled){setSubcategories([]);setSubcategoryService(service);setError(e instanceof Error?e.message:"Could not load subcategories.");}}).finally(()=>{if(!cancelled)setLoadingCategories(false);});return()=>{cancelled=true;};},[service]);
-  const productService=Boolean(service&&PRODUCT_SERVICE_KEYS.includes(service));const hasSubs=subcategories.length>0;const categoriesReady=Boolean(service&&subcategoryService===service);const productsReady=Boolean(service&&productService&&categoriesReady&&(!hasSubs||subcategory!==null));
+  const productServices=topCatalogServices(catalogCategories??[]);
+  const productService=Boolean(service&&service.toLowerCase()!=="food"&&productServices.some((item)=>item.toLowerCase()===service.toLowerCase()));const hasSubs=subcategories.length>0;const categoriesReady=Boolean(service&&subcategoryService===service);const productsReady=Boolean(service&&productService&&categoriesReady&&(!hasSubs||subcategory!==null));
   useEffect(()=>{if(!service||!productsReady){setProducts(null);return;}const timer=setTimeout(()=>void loadProducts(service,hasSubs?(subcategory??""):null),0);return()=>clearTimeout(timer);},[service,subcategory,hasSubs,productsReady,loadProducts]);
   const selectService=(next:Service|null)=>{setService(next);setSubcategory(null);setShowCreate(false);setEditing(null);setProducts(null);setShowAddSubcategory(false);setEditingSubcategory(null);setError("");};
   const refresh=()=>{if(service&&productsReady)void loadProducts(service,hasSubs?(subcategory??""):null);};
@@ -360,7 +361,7 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
     <section className="catalog-level"><div className="catalog-level-head"><span><h2>Categories</h2><small>Live categories managed in the backend</small></span><button className="primary" onClick={()=>{setShowAddCategory(!showAddCategory);setEditingCategory(null);}}>＋ Add category</button></div>
       {showAddCategory&&<CatalogCategoryForm kind="catalog" onSaved={saveTopCategory} onCancel={()=>setShowAddCategory(false)}/>}
       <div className="catalog-category-grid">{catalogCategories===null?<p className="muted-note">Loading categories…</p>:topCategories.map((category)=><div className="catalog-category-card" key={category.id}>
-        <button type="button" className={service?.toLowerCase()===category.label.toLowerCase()?"catalog-chip active":"catalog-chip"} onClick={()=>{const match=PRODUCT_SERVICE_KEYS.find((value)=>value.toLowerCase()===category.label.toLowerCase()||value.toLowerCase()===category.key.toLowerCase());if(match)selectService(match);else if(category.label.toLowerCase()==="food")selectService("Food");else setError(`Products for “${category.label}” are not available in this catalog module yet.`);}}><DatabaseImage value={category} fallback={category.label[0]}/>{category.label}</button>
+        <button type="button" className={service?.toLowerCase()===catalogServiceName(category).toLowerCase()?"catalog-chip active":"catalog-chip"} onClick={()=>selectService(catalogServiceName(category))}><DatabaseImage value={category} fallback={category.label[0]}/>{category.label}</button>
         <button className="secondary" onClick={()=>{setEditingCategory(category);setShowAddCategory(false);}}>Edit</button><button className="secondary danger-text" onClick={()=>void deleteTopCategory(category)}>Delete</button>
       </div>)}</div>
       {catalogCategories!==null&&!catalogCategories.length&&<div className="catalog-empty-state"><b>No categories are saved in the backend yet.</b><small>Add a category to create a database-backed catalog shelf.</small></div>}
@@ -375,7 +376,7 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
     {service&&productService&&productsReady&&<>
       <section className="catalog-level"><div className="catalog-level-head"><h2>Products</h2><small>{service}{hasSubs?` · ${subcategoryLabel||"Choose a subcategory"}`:" · all products"}</small></div></section>
       <div className="row-actions" style={{marginBottom:12,gap:8,display:"flex",flexWrap:"wrap"}}><PrimaryActionButton label={showCreate?"Cancel":"+ Add Product"} onClick={()=>{setShowCreate(!showCreate);setEditing(null);}}/></div>
-      {showCreate&&<CreateProductForm defaults={{service,category:hasSubs?(subcategory??""):""}} categories={subcategories} onCreated={()=>{setShowCreate(false);refresh();}} onCancel={()=>setShowCreate(false)}/>}
+      {showCreate&&<CreateProductForm defaults={{service,category:hasSubs?(subcategory??""):""}} services={productServices} categories={subcategories} onCreated={()=>{setShowCreate(false);refresh();}} onCancel={()=>setShowCreate(false)}/>}
       {editing&&<EditProductForm product={editing} categories={subcategories} onSaved={()=>{setEditing(null);refresh();}} onCancel={()=>setEditing(null)}/>}
       {loading||products===null?<Empty title="Loading…" copy="Fetching products for this shelf."/>:!products.length?<Empty title="No products here" copy="Add a product for this category, or choose another subcategory."/>:<div className="inventory-list">{products.map((p)=><article key={p.id}>
         <DatabaseImage value={p} className="vendor-thumb" fallback={p.name[0]}/><span><small>{p.service} • {p.vendorName||"Goocart"}{p.prescriptionRequired?" • Rx Only":""}{p.category?` • ${p.category}`:""}</small><h3>{p.name}</h3><p>{money(p.price)}{p.mrp?<s> {money(p.mrp)}</s>:null}{p.unit?` • ${p.unit}`:""} • ★ {p.rating}</p></span><b className={p.stock<15?"low-stock":""}>{p.stock} stock</b><div className="qty"><button disabled={busy||loading} onClick={()=>void adjustStock(p.id,-1)}>−</button><button disabled={busy||loading} onClick={()=>void adjustStock(p.id,5)}>+5</button></div><div className="row-actions"><button className="secondary" onClick={()=>{setEditing(p);setShowCreate(false);}}>Edit</button><button className="secondary danger-text" onClick={()=>void remove(p.id)}>Delete</button></div>
@@ -385,6 +386,8 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
   </WorkspacePage>;
 }
 
+function topCatalogServices(categories:CatalogCategoryRow[]):Service[]{return categories.map(catalogServiceName).filter((service,index,all)=>service.toLowerCase()!=="food"&&all.findIndex((value)=>value.toLowerCase()===service.toLowerCase())===index);}
+
 function CatalogCategoryForm({kind,service,category,onSaved,onCancel}:{kind:"catalog"|"product";service?:Service;category?:CatalogCategoryRow;onSaved:()=>void|Promise<void>;onCancel:()=>void}){
   const [name,setName]=useState(category?.label??"");const [key,setKey]=useState(category?.key??"");const [imageUrl,setImageUrl]=useState(category?imageSource(category):"");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{const path=kind==="catalog"?"/catalog-categories":"/product-categories";const body={label:name,key:key||name.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""),imageUrl:imageUrl||null,sortOrder:category?.sortOrder??0,...(kind==="product"?{service}: {})};await adminApi(category?`${path}/${category.id}`:path,{method:category?"PATCH":"POST",body:JSON.stringify(body)});await onSaved();}catch(e){setError(e instanceof Error?e.message:"Could not save category.");}finally{setBusy(false);}};
@@ -392,7 +395,7 @@ function CatalogCategoryForm({kind,service,category,onSaved,onCancel}:{kind:"cat
 }
 function slugKey(value:string){return value.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");}
 
-function CreateProductForm({defaults,categories,onCreated,onCancel}:{defaults?:{service:Service;category:string};categories:CatalogCategoryRow[];onCreated:()=>void;onCancel?:()=>void}){
+function CreateProductForm({defaults,services,categories,onCreated,onCancel}:{defaults?:{service:Service;category:string};services:Service[];categories:CatalogCategoryRow[];onCreated:()=>void;onCancel?:()=>void}){
   const [form,setForm]=useState({
     service:defaults?.service??"Grocery",
     name:"",description:"",imageUrl:"",price:"",stock:"0",mrp:"",unit:"",
@@ -401,8 +404,8 @@ function CreateProductForm({defaults,categories,onCreated,onCancel}:{defaults?:{
   });
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const [subs,setSubs]=useState<CatalogCategoryRow[]>(categories);
-  useEffect(()=>{let cancelled=false;void adminApi<{categories:CatalogCategoryRow[]}>(`/product-categories?service=${encodeURIComponent(form.service)}`).then((result)=>{if(!cancelled)setSubs(result.categories);}).catch(()=>{if(!cancelled)setSubs(categories);});return()=>{cancelled=true;};},[form.service,categories]);
+  const [subs,setSubs]=useState<CatalogCategoryRow[]>(categories);const [subcategoryError,setSubcategoryError]=useState("");
+  useEffect(()=>{let cancelled=false;void adminApi<{categories:CatalogCategoryRow[]}>(`/product-categories?service=${encodeURIComponent(form.service)}`).then((result)=>{if(!cancelled){setSubs(result.categories);setSubcategoryError("");}}).catch((error)=>{if(!cancelled){setSubs([]);setSubcategoryError(error instanceof Error?error.message:"Could not load subcategories from the backend.");}});return()=>{cancelled=true;};},[form.service]);
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
       await adminApi("/products",{method:"POST",body:JSON.stringify({service:form.service,name:form.name,description:form.description,imageUrl:form.imageUrl,price:Number(form.price),stock:Number(form.stock),mrp:form.mrp?Number(form.mrp):null,unit:form.unit||undefined,category:form.category||undefined,prescriptionRequired:form.prescriptionRequired})});
@@ -412,9 +415,10 @@ function CreateProductForm({defaults,categories,onCreated,onCancel}:{defaults?:{
   return <form className="auth-form inline-form" onSubmit={(e)=>void submit(e)}>
     <label>Category
       <select value={form.service} onChange={(e)=>{const next=e.target.value as Service;setForm({...form,service:next,category:""});}}>
-        {PRODUCT_SERVICE_KEYS.map((s)=><option key={s} value={s}>{s}</option>)}
+        {services.map((s)=><option key={s} value={s}>{s}</option>)}
       </select>
     </label>
+    {subcategoryError&&<p className="auth-error">Subcategories unavailable: {subcategoryError}</p>}
     {subs.length>0&&<label>Subcategory
       <select value={form.category} onChange={(e)=>setForm({...form,category:e.target.value})}>
         <option value="">Uncategorized</option>
@@ -576,7 +580,7 @@ function AdminAutomation(){
 type AdminRestaurant = { id:string; name:string; imageUrl:string|null; area:string; address:string; businessType:string|null; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
 type AdminVendorUser = { id:string; name:string; email:string; username?:string|null; role:string; status:string };
 type AdminVendorTeamMember = { id:string; name:string; email:string; phone:string|null; role:string; status:string; staffTitle:string|null; isPrimaryOwner:boolean; permissions:string[] };
-async function adminApi<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`/api/v1/admin${path}`,{...init,headers:{"content-type":"application/json",...init?.headers}});const json=await res.json() as {success:boolean;data?:T;error?:{message:string}};if(!json.success||!json.data)throw new Error(json.error?.message||"Request failed");return json.data;}
+async function adminApi<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`/api/v1/admin${path}`,{...init,cache:"no-store",headers:{"content-type":"application/json",...init?.headers}});const json=await res.json() as {success:boolean;data?:T;error?:{message:string}};if(!json.success||!json.data)throw new Error(json.error?.message||"Request failed");return json.data;}
 
 type TenantBranchChoice={_id:string;name:string;status:string};
 type TenantChoice={tenantId:string;name:string};
