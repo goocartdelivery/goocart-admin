@@ -580,7 +580,7 @@ function AdminAutomation(){
   </WorkspacePage>;
 }
 
-type AdminRestaurant = { id:string; name:string; imageUrl:string|null; area:string; address:string; businessType:string|null; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
+type AdminRestaurant = { id:string; name:string; imageUrl:string|null; area:string; address:string; businessType:string|null; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; settlementFrequency:"PER_ORDER"|"DAILY"|"WEEKLY"; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
 type AdminVendorUser = { id:string; name:string; email:string; username?:string|null; role:string; status:string };
 type AdminVendorTeamMember = { id:string; name:string; email:string; phone:string|null; role:string; status:string; staffTitle:string|null; isPrimaryOwner:boolean; permissions:string[] };
 async function adminApi<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`/api/v1/admin${path}`,{...init,cache:"no-store",headers:{"content-type":"application/json",...init?.headers}});const json=await res.json() as {success:boolean;data?:T;error?:{message:string}};if(!json.success||!json.data)throw new Error(json.error?.message||"Request failed");return json.data;}
@@ -697,14 +697,14 @@ function AccountCreatedNotice({title,details,onDismiss,action}:{title:string;det
 
 function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:string;address:string;area:string;businessType:string;ownerName:string;username:string;email:string;phone:string;password:string;menuRestaurant:Pick<AdminRestaurant,"id"|"name">})=>void}){
   const tenantScope=useTenantBranchChoice();
-  const [form,setForm]=useState({name:"",imageUrl:"",area:"",address:"",latitude:"",longitude:"",businessType:"",commissionPercent:"",ownerName:"",ownerUsername:"",ownerEmail:"",ownerPhone:"",initialPassword:"",manualOrderAcceptance:true});
+  const [form,setForm]=useState({name:"",imageUrl:"",area:"",address:"",latitude:"",longitude:"",businessType:"",commissionPercent:"",settlementFrequency:"WEEKLY" as "PER_ORDER"|"DAILY"|"WEEKLY",ownerName:"",ownerUsername:"",ownerEmail:"",ownerPhone:"",initialPassword:"",manualOrderAcceptance:true});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
       if(Boolean(form.latitude)!==Boolean(form.longitude))throw new Error("Enter both latitude and longitude, or leave both blank to geocode the address.");
       if(!tenantScope.ready)throw new Error(tenantScope.error||"Choose an active franchise branch before creating this vendor.");
-      const res=await adminApi<{restaurant:Pick<AdminRestaurant,"id"|"name">}>("/restaurants",{method:"POST",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,...(form.latitude&&form.longitude?{latitude:Number(form.latitude),longitude:Number(form.longitude)}:{}),businessType:form.businessType||null,commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent),ownerName:form.ownerName,ownerUsername:form.ownerUsername||undefined,ownerEmail:form.ownerEmail,ownerPhone:form.ownerPhone||undefined,initialPassword:form.initialPassword,manualOrderAcceptance:form.manualOrderAcceptance,...(tenantScope.body??{})})});
+      const res=await adminApi<{restaurant:Pick<AdminRestaurant,"id"|"name">}>("/restaurants",{method:"POST",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,...(form.latitude&&form.longitude?{latitude:Number(form.latitude),longitude:Number(form.longitude)}:{}),businessType:form.businessType||null,commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent),settlementFrequency:form.settlementFrequency,ownerName:form.ownerName,ownerUsername:form.ownerUsername||undefined,ownerEmail:form.ownerEmail,ownerPhone:form.ownerPhone||undefined,initialPassword:form.initialPassword,manualOrderAcceptance:form.manualOrderAcceptance,...(tenantScope.body??{})})});
       const record={name:form.name,vendorId:res.restaurant.id,address:form.address,area:form.area,businessType:form.businessType,ownerName:form.ownerName,username:form.ownerUsername,email:form.ownerEmail,phone:form.ownerPhone,password:form.initialPassword,menuRestaurant:res.restaurant};
       onCreated(record);
     }catch(e){setError(e instanceof Error?e.message:"Could not create vendor");}finally{setBusy(false);}
@@ -718,6 +718,7 @@ function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:s
     <CoordinateFields latitude={form.latitude} longitude={form.longitude} onChange={(latitude,longitude)=>setForm({...form,latitude,longitude})} copy="Set the vendor's pickup pin. If left blank, the backend geocodes the address and area."/>
     <label>Business type<input value={form.businessType} onChange={(e)=>setForm({...form,businessType:e.target.value})}/></label>
     <label>Commission rate (%)<input type="number" min="0" max="100" step="0.1" placeholder="Platform default" value={form.commissionPercent} onChange={(e)=>setForm({...form,commissionPercent:e.target.value})}/></label>
+    <label>Settlement frequency<select value={form.settlementFrequency} onChange={(e)=>setForm({...form,settlementFrequency:e.target.value as typeof form.settlementFrequency})}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
     <label>Owner full name<input required value={form.ownerName} onChange={(e)=>setForm({...form,ownerName:e.target.value})}/></label>
     <label>Owner username (optional)<input value={form.ownerUsername} onChange={(e)=>setForm({...form,ownerUsername:e.target.value.toLowerCase()})}/></label>
     <label>Owner email<input required type="email" value={form.ownerEmail} onChange={(e)=>setForm({...form,ownerEmail:e.target.value})}/></label>
@@ -731,14 +732,14 @@ function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:s
 }
 
 function EditVendorForm({restaurant,onSaved}:{restaurant:AdminRestaurant;onSaved:()=>void}){
-  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",latitude:String(restaurant.latitude??""),longitude:String(restaurant.longitude??""),commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent)});
+  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",latitude:String(restaurant.latitude??""),longitude:String(restaurant.longitude??""),commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent),settlementFrequency:restaurant.settlementFrequency||"WEEKLY"});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
       const coordinatesChanged=form.latitude!==String(restaurant.latitude??"")||form.longitude!==String(restaurant.longitude??"");
       if(coordinatesChanged&&(!form.latitude||!form.longitude))throw new Error("Enter both coordinates to move this vendor pin.");
-      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,...(coordinatesChanged?{latitude:Number(form.latitude),longitude:Number(form.longitude)}:{}),commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent)})});
+      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,...(coordinatesChanged?{latitude:Number(form.latitude),longitude:Number(form.longitude)}:{}),commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent),settlementFrequency:form.settlementFrequency})});
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Could not save this vendor");}finally{setBusy(false);}
   };
@@ -749,6 +750,7 @@ function EditVendorForm({restaurant,onSaved}:{restaurant:AdminRestaurant;onSaved
     <label>Area<input required value={form.area} onChange={(e)=>setForm({...form,area:e.target.value})}/></label>
     <CoordinateFields latitude={form.latitude} longitude={form.longitude} onChange={(latitude,longitude)=>setForm({...form,latitude,longitude})} copy="The current vendor pin is shown below. Change both coordinates to place the shop manually; otherwise address edits are geocoded."/>
     <label>Commission rate (%)<input type="number" min="0" max="100" step="0.1" placeholder="Platform default" value={form.commissionPercent} onChange={(e)=>setForm({...form,commissionPercent:e.target.value})}/></label>
+    <label>Settlement frequency<select value={form.settlementFrequency} onChange={(e)=>setForm({...form,settlementFrequency:e.target.value as typeof form.settlementFrequency})}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
     <p className="muted-note">Current pin: {restaurant.latitude?.toFixed(6)}, {restaurant.longitude?.toFixed(6)}. Address/area edits re-geocode the pin unless you change the coordinates.</p>
     {error&&<p className="auth-error">{error}</p>}
     <button className="primary" disabled={busy}>{busy?"Saving…":"Save vendor"}</button>
@@ -1541,20 +1543,21 @@ type AdminFoodItemOption = { id:string; name:string; price:number; restaurantId:
 type AdminSupportTicket = { id:string; ticketNumber:string; customerId:string; customerName:string; customerContact:string; orderId:string|null; orderNumber:string|null; orderStatus:string|null; category:string; subject:string; message:string; status:"OPEN"|"IN_PROGRESS"|"RESOLVED"|"CLOSED"; createdAt:string; updatedAt:string };
 
 type FinanceData = {
-  summary:{recognizedOrders:number;pendingOrders:number;cancelledOrders:number;customerRevenue:number;merchandiseValue:number;discounts:number;taxes:number;platformGrossRevenue:number;platformNetRevenue:number;vendorPayable:number;partnerPayable:number;legacyEstimatedOrders:number};
+  summary:{recognizedOrders:number;pendingOrders:number;cancelledOrders:number;customerRevenue:number;merchandiseValue:number;discounts:number;taxes:number;platformGrossRevenue:number;platformNetRevenue:number;vendorPayable:number;vendorPaid:number;vendorPending:number;partnerPayable:number;legacyEstimatedOrders:number};
   byService:{service:string;orders:number;customerRevenue:number;platformNetRevenue:number;vendorPayable:number;partnerPayout:number}[];
-  vendorSettlements:{vendorId:string;vendorName:string;orders:number;grossFoodSales:number;commission:number;payable:number}[];
+  vendorSettlements:{vendorId:string;vendorName:string;orders:number;grossFoodSales:number;commission:number;payable:number;paid:number;pending:number}[];
 };
 
 function AdminFinance(){
   const [data,setData]=useState<FinanceData|null>(null);
   const [error,setError]=useState("");
+  const [selectedVendor,setSelectedVendor]=useState<{id:string;name:string}|null>(null);
   const load=useCallback(async()=>{try{const result=await adminApi<FinanceData>("/finance");setData(result);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not calculate finance");}},[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);return()=>clearTimeout(initial);},[load]);
   if(!data)return <WorkspacePage eyebrow="FINANCE LEDGER" title="Platform finance" copy="Recognized only after an order is delivered or completed."><Empty title={error?"Finance unavailable":"Calculating…"} copy={error||"Reading order settlement records."}/></WorkspacePage>;
   const s=data.summary;
   return <WorkspacePage eyebrow="FINANCE LEDGER" title="Platform finance" copy="Real settlement values from completed order snapshots — pricing changes do not rewrite history.">
-    <Kpis items={[[money(s.customerRevenue),"Customer revenue",`${s.recognizedOrders} completed`],[money(s.platformNetRevenue),"Net platform revenue","after partner payouts"],[money(s.vendorPayable),"Vendor payable","completed orders"],[money(s.partnerPayable),"Partner payable","delivery earnings"]]}/>
+    <Kpis items={[[money(s.customerRevenue),"Customer revenue",`${s.recognizedOrders} completed`],[money(s.platformNetRevenue),"Net platform revenue","after partner payouts"],[money(s.vendorPending),"Vendor payments due","item sales less commission"],[money(s.vendorPaid),"Vendor payments recorded","Admin entered payouts"]]}/>
     <div className="stat-list">
       {[["Merchandise value",money(s.merchandiseValue)],["Discounts funded",money(s.discounts)],["Taxes collected",money(s.taxes)],["Gross platform revenue",money(s.platformGrossRevenue)],["Pending orders",String(s.pendingOrders)],["Cancelled orders",String(s.cancelledOrders)]].map((row)=><article key={row[0]}><span>{row[0]}</span><strong>{row[1]}</strong></article>)}
     </div>
@@ -1562,8 +1565,53 @@ function AdminFinance(){
     <h4 style={{margin:"28px 0 10px",fontSize:11}}>Revenue by service</h4>
     <div className="directory">{data.byService.map((row)=><article key={row.service}><i>{row.service[0]}</i><span><b>{row.service}</b><small>{row.orders} completed • Vendor {money(row.vendorPayable)} • Partner {money(row.partnerPayout)}</small></span><strong>{money(row.customerRevenue)}</strong><small>Net {money(row.platformNetRevenue)}</small></article>)}</div>
     <h4 style={{margin:"28px 0 10px",fontSize:11}}>Vendor settlements</h4>
-    {!data.vendorSettlements.length?<p className="muted-note">No completed vendor settlements yet.</p>:<div className="directory">{data.vendorSettlements.map((row)=><article key={row.vendorId}><i>{row.vendorName[0]||"V"}</i><span><b>{row.vendorName}</b><small>{row.orders} completed • Sales {money(row.grossFoodSales)} • Commission {money(row.commission)}</small></span><strong>{money(row.payable)}</strong></article>)}</div>}
+    {!data.vendorSettlements.length?<p className="muted-note">No completed vendor settlements yet.</p>:<div className="directory">{data.vendorSettlements.map((row)=><article key={row.vendorId}><i>{row.vendorName[0]||"V"}</i><span><b>{row.vendorName}</b><small>{row.orders} completed • Item sales {money(row.grossFoodSales)} • Commission {money(row.commission)} • Paid {money(row.paid)}</small></span><strong>{money(row.pending)} pending</strong><button className="secondary" onClick={()=>setSelectedVendor({id:row.vendorId,name:row.vendorName})}>Manage payouts</button></article>)}</div>}
+    {selectedVendor&&<VendorSettlementPanel vendor={selectedVendor} onClose={()=>setSelectedVendor(null)} onSaved={()=>void load()}/>}
   </WorkspacePage>;
+}
+
+type FinanceSettlementFrequency="PER_ORDER"|"DAILY"|"WEEKLY";
+type FinanceSettlementOrder={orderId:string;orderNumber:string;deliveredAt:string;merchandiseValue:number;discounts:number;commissionPercent:number;commission:number;payable:number;paid:number;pending:number;estimated:boolean};
+type FinanceSettlementPayout={id:string;frequency:FinanceSettlementFrequency;periodKey:string;payoutAmount:number;paymentMethod:string;paymentReference:string|null;notes:string;paidAt:string;orderAllocations:{orderId:string;orderNumber:string;amount:number}[]};
+type FinanceSettlementDetail={vendor:{id:string;name:string;commissionPercent:number;settlementFrequency:FinanceSettlementFrequency};orders:FinanceSettlementOrder[];payouts:FinanceSettlementPayout[];totals:{merchandiseValue:number;discounts:number;commission:number;payable:number;paid:number;pending:number}};
+function financeSettlementPeriodKey(iso:string,frequency:FinanceSettlementFrequency,orderNumber:string){
+  if(frequency==="PER_ORDER")return orderNumber;
+  const shifted=new Date(new Date(iso).getTime()+5.5*60*60*1000);shifted.setUTCHours(0,0,0,0);
+  if(frequency==="DAILY")return shifted.toISOString().slice(0,10);
+  const weekday=shifted.getUTCDay();shifted.setUTCDate(shifted.getUTCDate()-((weekday+6)%7)+7);return shifted.toISOString().slice(0,10);
+}
+function VendorSettlementPanel({vendor,onClose,onSaved}:{vendor:{id:string;name:string};onClose:()=>void;onSaved:()=>void}){
+  const [data,setData]=useState<FinanceSettlementDetail|null>(null);const [frequency,setFrequency]=useState<FinanceSettlementFrequency>("WEEKLY");const [periodKey,setPeriodKey]=useState("");const [amount,setAmount]=useState("");const [paymentMethod,setPaymentMethod]=useState("BANK_TRANSFER");const [paymentReference,setPaymentReference]=useState("");const [notes,setNotes]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [saved,setSaved]=useState("");
+  const load=useCallback(async()=>{try{const result=await adminApi<FinanceSettlementDetail>(`/finance/settlements/${vendor.id}`);setData(result);setFrequency(result.vendor.settlementFrequency);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load vendor settlements.");}},[vendor.id]);
+  useEffect(()=>{void load();},[load]);
+  const available=data?.orders.filter((row)=>row.pending>0)??[];
+  const groups=new Map<string,FinanceSettlementOrder[]>();for(const row of available){const key=financeSettlementPeriodKey(row.deliveredAt,frequency,row.orderNumber);groups.set(key,[...(groups.get(key)??[]),row]);}
+  const periodOptions=[...groups.keys()].sort((a,b)=>b.localeCompare(a));
+  const selectedKey=periodOptions.includes(periodKey)?periodKey:(periodOptions[0]??"");
+  const selectedRows=groups.get(selectedKey)??[];const due=selectedRows.reduce((sum,row)=>sum+row.pending,0);
+  useEffect(()=>{setPeriodKey("");setAmount("");},[frequency,vendor.id]);
+  useEffect(()=>{if(due>0)setAmount(String(due));else setAmount("");},[selectedKey,due]);
+  const record=async()=>{if(!selectedRows.length||!amount)return;setBusy(true);setError("");setSaved("");try{const response=await adminApi<{settlement:{payoutAmount:number}}>("/finance/settlements",{method:"POST",body:JSON.stringify({vendorId:vendor.id,frequency,orderIds:selectedRows.map((row)=>row.orderId),amount:Number(amount),paymentMethod,paymentReference,notes})});setSaved(`Recorded ${money(response.settlement.payoutAmount)} payment for ${vendor.name}.`);setPeriodKey("");await load();onSaved();}catch(e){setError(e instanceof Error?e.message:"Could not record vendor payment.");}finally{setBusy(false);}};
+  return <section className="catalog-level" style={{marginTop:22}}>
+    <div className="catalog-level-head"><span><h2>{vendor.name} payouts</h2><small>Only delivered item sales are eligible. Customer delivery fees, taxes, and platform fees are excluded.</small></span><button className="secondary" onClick={onClose}>Close</button></div>
+    {error&&<p className="auth-error">{error}</p>}{saved&&<p className="success-message">{saved}</p>}
+    {!data?<p className="muted-note">Loading vendor settlement records…</p>:<>
+      <Kpis items={[[money(data.totals.merchandiseValue),"Item sales",`${data.orders.length} delivered orders`],[money(data.totals.commission),"Goocart commission",`${data.vendor.commissionPercent}% on item value before discounts`],[money(data.totals.paid),"Paid to vendor","recorded by Admin"],[money(data.totals.pending),"Balance pending",`Schedule: ${data.vendor.settlementFrequency.replaceAll("_"," ").toLowerCase()}`]]}/>
+      <div className="auth-form inline-form" style={{marginTop:14}}>
+        <label>Settlement type<select value={frequency} onChange={(e)=>setFrequency(e.target.value as FinanceSettlementFrequency)}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
+        <label>{frequency==="PER_ORDER"?"Order":frequency==="DAILY"?"Business day (IST)":"Business week (IST)"}<select value={selectedKey} onChange={(e)=>setPeriodKey(e.target.value)}><option value="">No pending balance</option>{periodOptions.map((key)=><option key={key} value={key}>{key}{frequency!=="PER_ORDER"?` · ${money(groups.get(key)?.reduce((sum,row)=>sum+row.pending,0)??0)} due`:""}</option>)}</select></label>
+        <label>Payment amount (₹)<input type="number" min="0.01" max={due} step="0.01" value={amount} onChange={(e)=>setAmount(e.target.value)}/></label>
+        <label>Payment method<select value={paymentMethod} onChange={(e)=>setPaymentMethod(e.target.value)}><option value="BANK_TRANSFER">Bank transfer</option><option value="UPI">UPI</option><option value="CASH">Cash</option><option value="OTHER">Other</option></select></label>
+        <label>Payment reference<input value={paymentReference} onChange={(e)=>setPaymentReference(e.target.value)} placeholder="UTR / UPI reference (optional)"/></label>
+        <label>Admin notes<input value={notes} onChange={(e)=>setNotes(e.target.value)} placeholder="Optional notes"/></label>
+        {selectedRows.some((row)=>row.estimated)&&<p className="muted-note">Some selected orders predate stored settlement snapshots. Their commission and payout are estimated using the current vendor commission rate; check the order records before paying.</p>}
+        <p className="muted-note">Pending in this selection: {money(due)}. Commission uses the item price before discounts; discounts reduce the vendor payout. Delivery fees and tax are excluded. The backend applies the payment to these orders and reduces the due amount by the recorded payment.</p>
+        <button className="primary" disabled={busy||!selectedRows.length||Number(amount)<=0||Number(amount)>due} onClick={()=>void record()}>{busy?"Recording…":"Record payment"}</button>
+      </div>
+      <h4 style={{margin:"24px 0 10px",fontSize:11}}>Recorded payments</h4>
+      {!data.payouts.length?<p className="muted-note">No vendor payments recorded yet.</p>:<div className="directory">{data.payouts.map((payout)=><article key={payout.id}><i>₹</i><span><b>{money(payout.payoutAmount)} • {payout.frequency.replaceAll("_"," ")}</b><small>{new Date(payout.paidAt).toLocaleString("en-IN")} • {payout.paymentMethod.replaceAll("_"," ")}{payout.paymentReference?` • Ref ${payout.paymentReference}`:""} • {payout.orderAllocations.length} orders</small></span></article>)}</div>}
+    </>}
+  </section>;
 }
 
 function AdminSupport(){
@@ -1951,7 +1999,7 @@ function PricingSettingsPanel(){
   if(!form)return <div className="inline-form"><p className="muted-note">{error||"Loading pricing settings…"}</p></div>;
 
   return <form className="auth-form inline-form discount-panel pricing-settings-panel" onSubmit={(e)=>void save(e)}>
-    <div className="discount-panel-heading"><span className="discount-icon">₹</span><div><h4>Platform fees & tax</h4><p>Set the charges and commission used when new orders are placed.</p></div></div>
+    <div className="discount-panel-heading"><span className="discount-icon">₹</span><div><h4>Platform fees & tax</h4><p>Set the charges and commission used when new orders are placed. Vendor commission is calculated from item value before discounts.</p></div></div>
     <div className="permission-grid pricing-fields" style={{gridTemplateColumns:"repeat(auto-fill,minmax(180px,1fr))"}}>
       <label>Delivery fee (₹)<input type="number" min={0} step="1" value={form.deliveryFee} onChange={(e)=>setForm({...form,deliveryFee:Number(e.target.value)})}/></label>
       <label>Platform fee (₹)<input type="number" min={0} step="1" value={form.platformFee} onChange={(e)=>setForm({...form,platformFee:Number(e.target.value)})}/></label>
