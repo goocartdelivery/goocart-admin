@@ -19,7 +19,7 @@ const adminNav:string[] = ["Dashboard","Live Orders","Live Operations","Orders",
 const telecallerNav:string[] = ["Orders","Live Orders"];
 const commerce:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat"];
 const allServices:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat","Bike Taxi","Parcel"];
-type CatalogCategoryRow={id:string;service?:Service;key:string;label:string;imageUrl?:unknown;image?:unknown;image_url?:unknown;icon?:unknown;photo?:unknown;images?:unknown;sortOrder:number;source?:"restaurant-cuisine"};
+type CatalogCategoryRow={id:string;service?:Service;key:string;label:string;imageUrl?:unknown;image?:unknown;image_url?:unknown;icon?:unknown;photo?:unknown;images?:unknown;sortOrder:number;source?:"restaurant-cuisine"|"product"};
 function catalogServiceName(category:CatalogCategoryRow):Service{return (category.label?.trim()||category.key) as Service;}
 const API_IMAGE_ORIGIN="https://api.goocartindia.com";
 function findImageValue(value:unknown,depth=0):string{if(depth>5||value==null)return "";if(typeof value==="string")return value.trim();if(Array.isArray(value)){for(const item of value){const result=findImageValue(item,depth+1);if(result)return result;}return "";}if(typeof value!=="object")return "";const record=value as Record<string,unknown>;for(const key of ["url","src","secure_url","secureUrl","publicUrl","imageUrl","image_url","image","icon","photo","images","thumbnail","path"]){const result=findImageValue(record[key],depth+1);if(result)return result;}return "";}
@@ -372,7 +372,7 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
     </section>
     {service&&(productService||service==="Food")&&<section className="catalog-level"><div className="catalog-level-head"><span><h2>{service==="Food"?"Food subcategories":"Subcategories"}</h2><small>Live {service} subcategories</small></span><button className="secondary" onClick={()=>{setShowAddSubcategory(!showAddSubcategory);setEditingSubcategory(null);}}>＋ Add subcategory</button></div>
       {showAddSubcategory&&<CatalogCategoryForm kind="product" service={service} onSaved={async()=>{setSubcategories(await loadCatalogSubcategories(service));setShowAddSubcategory(false);}} onCancel={()=>setShowAddSubcategory(false)}/>}
-      {loadingCategories?<p className="muted-note">Loading subcategories…</p>:<div className="catalog-subcategory-list">{subcategories.map((category)=><div className="catalog-subcategory-item" key={category.id}><button type="button" className={subcategory===category.key?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory(category.key)}><DatabaseImage value={category} fallback={category.label[0]}/>{category.label}</button>{category.source!=="restaurant-cuisine"&&<><button className="secondary" onClick={()=>setEditingSubcategory(category)}>Edit</button><button className="secondary danger-text" onClick={()=>void deleteSubcategory(category)}>Delete</button></>}</div>)}{!subcategories.length&&<small className="muted-note">No {service} subcategories are saved in the backend yet.</small>}{productService&&<button className={subcategory===""?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory("")}>Uncategorized</button>}</div>}
+      {loadingCategories?<p className="muted-note">Loading subcategories…</p>:<div className="catalog-subcategory-list">{subcategories.map((category)=><div className="catalog-subcategory-item" key={category.id}><button type="button" className={subcategory===category.key?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory(category.key)}><DatabaseImage value={category} fallback={category.label[0]}/>{category.label}</button>{!category.source&&<><button className="secondary" onClick={()=>setEditingSubcategory(category)}>Edit</button><button className="secondary danger-text" onClick={()=>void deleteSubcategory(category)}>Delete</button></>}{category.source==="product"&&<small className="muted-note">From products</small>}</div>)}{!subcategories.length&&<small className="muted-note">No {service} subcategories are saved in the backend yet.</small>}{productService&&<button className={subcategory===""?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory("")}>Uncategorized</button>}</div>}
       {editingSubcategory&&<CatalogCategoryForm kind="product" service={service} category={editingSubcategory} onSaved={async()=>{setSubcategories(await loadCatalogSubcategories(service));setEditingSubcategory(null);}} onCancel={()=>setEditingSubcategory(null)}/>}
     </section>}
     {service==="Food"&&<p className="muted-note">Food dishes stay attached to each vendor. Manage the menu items under Vendors → Menu.</p>}
@@ -1446,9 +1446,10 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [partners,setPartners]=useState<PhonePartner[]>([]);
+  const [partnersLoaded,setPartnersLoaded]=useState(false);
   const [assignId,setAssignId]=useState("");
   const reload=useCallback(()=>{adminApi<{order:AdminOrderDetailOrder;events:AdminOrderEvent[];tracking:{latitude:number;longitude:number;updatedAt:string;partnerPhone:string|null}|null}>(`/orders/${orderId}/detail`).then(setDetail).catch((e)=>setError(e instanceof Error?e.message:"Could not load this order"));},[orderId]);
-  useEffect(()=>{let cancelled=false;reload();adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch(()=>{});return()=>{cancelled=true;};},[reload]);
+  useEffect(()=>{let cancelled=false;reload();adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch((e)=>{if(!cancelled)setError(e instanceof Error?e.message:"Could not load delivery partners");}).finally(()=>{if(!cancelled)setPartnersLoaded(true);});return()=>{cancelled=true;};},[reload]);
   const reassign=async()=>{setBusy(true);try{await adminApi(`/orders/${orderId}/reassign-partner`,{method:"POST"});reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not reassign");}finally{setBusy(false);}};
   const assign=async()=>{if(!assignId)return;setBusy(true);try{await adminApi(`/orders/${orderId}/assign-partner`,{method:"POST",body:JSON.stringify({partnerId:assignId})});setAssignId("");reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not assign partner");}finally{setBusy(false);}};
   const cancelOrder=async()=>{if(!confirm("Cancel this order?"))return;setBusy(true);try{await fetch(`/api/v1/orders/${orderId}/cancel`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"Admin override"})});reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not cancel");}finally{setBusy(false);}};
@@ -1470,17 +1471,20 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
         {addr?<p className="muted-note">{[addr.house,addr.street,addr.area,addr.city].filter(Boolean).join(", ")||"Saved on order"}{typeof addr.latitude==="number"&&typeof addr.longitude==="number"?<><br/>Map pin: {addr.latitude.toFixed(5)}, {addr.longitude.toFixed(5)}</>:null}</p>:<p className="muted-note">No delivery address on this order.</p>}
         <h4>Live tracking</h4>
         {detail.tracking?<p className="muted-note">Lat {detail.tracking.latitude.toFixed(4)}, Lng {detail.tracking.longitude.toFixed(4)}<br/>Updated {new Date(detail.tracking.updatedAt).toLocaleTimeString()}{detail.tracking.partnerPhone?<><br/>Phone: {detail.tracking.partnerPhone}</>:null}</p>:<p className="muted-note">No delivery partner GPS yet.</p>}
+        {canAssign&&<p className="muted-note">Choose an approved, online rider with no active delivery. The partner receives the assignment in the Partner app.</p>}
         {canAssign&&<div style={{marginTop:10}}>
           <label>Assign available rider
             <select value={assignId} onChange={(e)=>setAssignId(e.target.value)}>
-              <option value="">Select rider…</option>
+              <option value="">{available.length?"Select rider…":"No approved, online and available riders"}</option>
               {available.map((p)=><option key={p.id} value={p.id}>{p.name}{p.phone?` · ${p.phone}`:""}</option>)}
             </select>
           </label>
           <button className="primary" style={{marginTop:8}} disabled={busy||!assignId} onClick={()=>void assign()}>Assign rider</button>
+          {partnersLoaded&&!available.length&&<p className="muted-note">No eligible riders found. A rider must be active, approved, online, and not busy with another delivery.</p>}
         </div>}
+        {!detail.order.deliveryPartner&&!canAssign&&<p className="muted-note">Rider assignment is available after the restaurant marks the order ready for pickup. Current order status: {label(detail.order.status)}.</p>}
         <div className="team-member-actions">
-          <button className="secondary" disabled={busy} onClick={()=>void reassign()}>Reassign delivery partner</button>
+          {(detail.order.deliveryPartner||detail.order.status==="READY_FOR_PICKUP")&&<button className="secondary" disabled={busy} onClick={()=>void reassign()}>{detail.order.deliveryPartner?"Reassign delivery partner":"Notify nearby partners"}</button>}
           <button className="secondary danger-text" disabled={busy} onClick={()=>void cancelOrder()}>Cancel order</button>
         </div>
       </div>
@@ -1492,8 +1496,15 @@ type AdminPricingSettings = { deliveryFee:number; platformFee:number; taxRatePer
 type AdminCoupon = { id:string; code:string; title:string; description:string; type:"PERCENT"|"FLAT"|"FREE_DELIVERY"; value:number; minOrder:number; maxDiscount:number|null; active:boolean; targetRestaurantIds:string[]; targetFoodItemIds:string[]; showOnHome:boolean };
 type AdminServicePricing = { service:"Bike Taxi"|"Parcel"; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
 type BannerServiceKey = "FOOD"|"GROCERY"|"VEGETABLES"|"MART"|"MEDICINE"|"BIKE_TAXI"|"PARCEL";
-type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FREE_DELIVERY"|"BUY_X_GET_Y";
-type AdminBanner = { id:string; service:BannerServiceKey; imageUrl:string; title:string; subtitle:string; linkType:"NONE"|"RESTAURANT"|"SERVICE"|"PRODUCTS"; linkTargetId:string|null; productIds?:string[]; dealType?:BannerDealType; dealValue?:number; buyQty?:number; getQty?:number; dealLabel?:string; maxCustomers?:number; claimsCount?:number; remainingCustomers?:number|null; endsAt?:string|null; offerOpen?:boolean; active:boolean; sortOrder:number };
+type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FREE_DELIVERY"|"BUY_X_GET_Y"|"FOOD_GIFT_TIERS";
+type AdminFoodGift = {restaurantId:string;foodItemId:string;variantKey:string|null};
+type AdminFoodGiftTier = {minimumOrder:number;bottleSizeMl:250|500|1000;gifts:AdminFoodGift[]};
+const DEFAULT_FOOD_GIFT_TIERS:AdminFoodGiftTier[] = [
+  {minimumOrder:399,bottleSizeMl:250,gifts:[]},
+  {minimumOrder:699,bottleSizeMl:500,gifts:[]},
+  {minimumOrder:999,bottleSizeMl:1000,gifts:[]},
+];
+type AdminBanner = { id:string; service:BannerServiceKey; imageUrl:string; title:string; subtitle:string; linkType:"NONE"|"RESTAURANT"|"SERVICE"|"PRODUCTS"; linkTargetId:string|null; productIds?:string[]; giftRestaurantIds?:string[]; dealType?:BannerDealType; giftTiers?:AdminFoodGiftTier[]; dealValue?:number; buyQty?:number; getQty?:number; dealLabel?:string; maxCustomers?:number; claimsCount?:number; remainingCustomers?:number|null; endsAt?:string|null; offerOpen?:boolean; active:boolean; sortOrder:number };
 const BANNER_DEAL_PRESETS:{value:string;label:string;dealType:BannerDealType;dealValue?:number;buyQty?:number;getQty?:number}[] = [
   {value:"NONE",label:"No extra discount (items only)",dealType:"NONE"},
   {value:"FREE_DELIVERY",label:"Free delivery",dealType:"FREE_DELIVERY"},
@@ -1526,7 +1537,7 @@ const BANNER_SERVICE_OPTIONS:{value:BannerServiceKey;label:string}[] = [
 const BANNER_OFFER_SERVICES:BannerServiceKey[] = ["FOOD","GROCERY","VEGETABLES","MART","MEDICINE"];
 const bannerServiceToProductService = (s:BannerServiceKey) => ({GROCERY:"Grocery",VEGETABLES:"Vegetables",MART:"Mart",MEDICINE:"Medicine",FOOD:"",BIKE_TAXI:"",PARCEL:""} as Record<BannerServiceKey,string>)[s];
 const bannerServiceLabel = (s:string) => BANNER_SERVICE_OPTIONS.find((o)=>o.value===s)?.label ?? s;
-type AdminFoodItemOption = { id:string; name:string; price:number; restaurantId:string; restaurantName:string; veg:boolean };
+type AdminFoodItemOption = { id:string; name:string; price:number; restaurantId:string; restaurantName:string; veg:boolean; available?:boolean; variants?:{key:string;name:string;price:number}[] };
 type AdminSupportTicket = { id:string; ticketNumber:string; customerId:string; customerName:string; customerContact:string; orderId:string|null; orderNumber:string|null; orderStatus:string|null; category:string; subject:string; message:string; status:"OPEN"|"IN_PROGRESS"|"RESOLVED"|"CLOSED"; createdAt:string; updatedAt:string };
 
 type FinanceData = {
@@ -1584,17 +1595,17 @@ function AdminSupport(){
 
 function AdminDiscounts(){
   return <WorkspacePage eyebrow="MONEY & PROMOTIONS" title="Discounts & Pricing" copy="Set platform pricing and create offers for all restaurants, selected restaurants, or selected food items.">
-    <PricingSettingsPanel/>
-    <div style={{height:28}}/>
-    <ServicePricingPanel/>
-    <div style={{height:28}}/>
-    <CouponsPanel/>
+    <div className="discounts-screen">
+      <PricingSettingsPanel/>
+      <ServicePricingPanel/>
+      <CouponsPanel/>
+    </div>
   </WorkspacePage>;
 }
 
 function AdminBanners(){
   return <WorkspacePage eyebrow="CUSTOMER HOME" title="Carousel banners" copy="Images shown in the customer app home carousel for each service tab (Food, Grocery, Mart, and more).">
-    <BannersPanel/>
+    <div className="banners-screen"><BannersPanel/></div>
   </WorkspacePage>;
 }
 
@@ -1640,10 +1651,10 @@ function BannersPanel(){
   const remove=async(b:AdminBanner)=>{if(!confirm(`Delete banner "${b.title||"Untitled"}"?`))return;setBusy(true);try{await adminApi(`/banners/${b.id}`,{method:"DELETE"});await load();}catch(e){setError(e instanceof Error?e.message:"Could not delete banner");}finally{setBusy(false);}};
   const move=async(b:AdminBanner,delta:number)=>{setBusy(true);try{await adminApi(`/banners/${b.id}`,{method:"PATCH",body:JSON.stringify({sortOrder:b.sortOrder+delta})});await load();}catch(e){setError(e instanceof Error?e.message:"Could not reorder banners");}finally{setBusy(false);}};
 
-  return <div>
-    <h4 style={{margin:"0 0 4px",fontSize:11}}>Home screen banners</h4>
-    <p className="muted-note">Per-service carousel on the customer home tab. Images upload to S3; only the URL is stored. Lowest order shows first.</p>
-    <label style={{display:"block",marginBottom:12}}>Service category
+  return <div className="banners-panel">
+    <div className="banner-panel-heading"><div><h4>Home screen banners</h4><p>Manage the images and offers customers see on each service home tab.</p></div><span className="banner-count">{banners?.length??"…"} {banners?.length===1?"banner":"banners"}</span></div>
+    <p className="muted-note banner-storage-note">Images upload to S3. The lowest display order appears first in the carousel.</p>
+    <label className="banner-service-filter">Service category
       <select value={serviceFilter} onChange={(e)=>{setServiceFilter(e.target.value as BannerServiceKey|"ALL");setShowCreate(false);setEditingId(null);}}>
         <option value="ALL">All services</option>
         {BANNER_SERVICE_OPTIONS.map((o)=><option key={o.value} value={o.value}>{o.label}</option>)}
@@ -1653,23 +1664,27 @@ function BannersPanel(){
     <PrimaryActionButton label={showCreate?"Cancel":"+ Add Banner"} onClick={()=>{setShowCreate(!showCreate);setEditingId(null);}}/>
     {showCreate&&<BannerForm defaultService={serviceFilter==="ALL"?"FOOD":serviceFilter} onDone={()=>{setShowCreate(false);void load();}}/>}
     {banners===null?<Empty title="Loading…" copy="Fetching banners."/>:!banners.length?<Empty title="No banners yet" copy="Add one above for this service — it will appear on that home tab in the customer app."/>:
-    <div className="directory">{banners.map((b,i)=>editingId===b.id?
+    <div className="directory banner-list">{banners.map((b,i)=>editingId===b.id?
       <BannerForm key={b.id} banner={b} onDone={()=>{setEditingId(null);void load();}}/>
-      :<article key={b.id}>
-      <DatabaseImage value={b} className="vendor-thumb" fallback={(b.title||"B")[0]}/>
-      <span><b>{b.title||"Untitled banner"}</b><small>{bannerServiceLabel(b.service)} • {b.dealLabel||b.subtitle||"No subtitle"} • {b.linkType==="PRODUCTS"?`Product offer (${(b.productIds??[]).length} items${b.maxCustomers?`, ${b.claimsCount??0}/${b.maxCustomers} claimed`:""})`:b.linkType==="NONE"?"No link":b.linkType==="RESTAURANT"?"Links to a restaurant":"Links to a service"} • Order {b.sortOrder}{b.offerOpen===false?" • Offer closed":""}</small></span>
+      :<article key={b.id} className="banner-card">
+      <DatabaseImage value={b} className="vendor-thumb banner-card-image" fallback={(b.title||"B")[0]}/>
+      <span className="banner-card-copy"><b>{b.title||"Untitled banner"}</b><small>{bannerServiceLabel(b.service)} • {b.dealLabel||b.subtitle||"No subtitle"} • {b.linkType==="PRODUCTS"?`Product offer (${(b.productIds??[]).length} items${b.maxCustomers?`, ${b.claimsCount??0}/${b.maxCustomers} claimed`:""})`:b.linkType==="NONE"?"No link":b.linkType==="RESTAURANT"?"Links to a restaurant":"Links to a service"} • Order {b.sortOrder}{b.offerOpen===false?" • Offer closed":""}</small></span>
       <span className={`status status-${b.active&&b.offerOpen!==false?"active":"suspended"}`}>● {b.active?(b.offerOpen===false?"Closed":"Active"):"Inactive"}</span>
-      <button className="secondary" disabled={busy||i===0} onClick={()=>void move(b,-1)} aria-label="Move up">↑</button>
-      <button className="secondary" disabled={busy||i===banners.length-1} onClick={()=>void move(b,1)} aria-label="Move down">↓</button>
-      <button className="secondary" disabled={busy} onClick={()=>{setEditingId(b.id);setShowCreate(false);}}>Edit</button>
-      <button className="secondary" disabled={busy} onClick={()=>void toggleActive(b)}>{b.active?"Deactivate":"Activate"}</button>
-      <button className="secondary danger-text" disabled={busy} onClick={()=>void remove(b)}>Delete</button>
+      <div className="banner-card-actions">
+        <button className="secondary" disabled={busy||i===0} onClick={()=>void move(b,-1)} aria-label="Move up">↑</button>
+        <button className="secondary" disabled={busy||i===banners.length-1} onClick={()=>void move(b,1)} aria-label="Move down">↓</button>
+        <button className="secondary" disabled={busy} onClick={()=>{setEditingId(b.id);setShowCreate(false);}}>Edit</button>
+        <button className="secondary" disabled={busy} onClick={()=>void toggleActive(b)}>{b.active?"Deactivate":"Activate"}</button>
+        <button className="secondary danger-text" disabled={busy} onClick={()=>void remove(b)}>Delete</button>
+      </div>
     </article>)}</div>}
   </div>;
 }
 
 function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultService?:BannerServiceKey;onDone:()=>void}){
   const initialService=(banner?.service??defaultService??"FOOD") as BannerServiceKey;
+  const initialGiftTiers:AdminFoodGiftTier[]=(banner?.giftTiers?.length===3?banner.giftTiers:DEFAULT_FOOD_GIFT_TIERS).map((tier)=>({minimumOrder:tier.minimumOrder,bottleSizeMl:tier.bottleSizeMl,gifts:[]}));
+  const initialGiftRestaurantIds=banner?.giftRestaurantIds?.length?banner.giftRestaurantIds:[...new Set((banner?.giftTiers??[]).flatMap((tier)=>tier.gifts.map((gift)=>gift.restaurantId)))];
   const [form,setForm]=useState({
     service:initialService,
     imageUrl:banner?.imageUrl??"",
@@ -1680,6 +1695,8 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     productIds:(banner?.productIds??[]) as string[],
     dealPreset:bannerDealPresetValue(banner),
     dealType:(banner?.dealType??"PERCENT_OFF") as BannerDealType,
+    giftTiers:initialGiftTiers,
+    giftRestaurantIds:initialGiftRestaurantIds,
     dealValue:String(banner?.dealValue??10),
     buyQty:String(banner?.buyQty??1),
     getQty:String(banner?.getQty??1),
@@ -1689,17 +1706,19 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
   });
   const [catalog,setCatalog]=useState<AdminProductOption[]|null>(null);
   const [foodItems,setFoodItems]=useState<AdminFoodItemOption[]|null>(null);
+  const [giftRestaurants,setGiftRestaurants]=useState<Pick<AdminRestaurant,"id"|"name"|"status">[]|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
 
   useEffect(()=>{
-    if(form.linkType!=="PRODUCTS"||!BANNER_OFFER_SERVICES.includes(form.service)){
+    const needsFoodItems=form.linkType==="PRODUCTS"&&form.service==="FOOD";
+    if((form.linkType!=="PRODUCTS"&&!needsFoodItems)||(!needsFoodItems&&!BANNER_OFFER_SERVICES.includes(form.service))){
       setCatalog([]);
       setFoodItems([]);
       return;
     }
     let cancelled=false;
-    if(form.service==="FOOD"){
+    if(needsFoodItems){
       setCatalog([]);
       void adminApi<{items:AdminFoodItemOption[]}>("/food-items")
         .then((r)=>{if(!cancelled)setFoodItems(r.items);})
@@ -1712,7 +1731,16 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
         .catch(()=>{if(!cancelled)setCatalog([]);});
     }
     return()=>{cancelled=true;};
-  },[form.service,form.linkType]);
+  },[form.service,form.linkType,form.dealType]);
+
+  useEffect(()=>{
+    if(form.dealType!=="FOOD_GIFT_TIERS"){setGiftRestaurants(null);return;}
+    let cancelled=false;
+    void adminApi<{restaurants:AdminRestaurant[]}>("/restaurants")
+      .then((result)=>{if(!cancelled)setGiftRestaurants(result.restaurants.map(({id,name,status})=>({id,name,status})).sort((a,b)=>a.name.localeCompare(b.name)));})
+      .catch(()=>{if(!cancelled)setGiftRestaurants([]);});
+    return()=>{cancelled=true;};
+  },[form.dealType]);
 
   const toggleProduct=(id:string)=>setForm((current)=>({
     ...current,
@@ -1731,8 +1759,14 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     }));
   };
 
+  const giftConfigValid=form.dealType!=="FOOD_GIFT_TIERS"||(
+    form.service==="FOOD"&&form.linkType==="NONE"&&form.giftRestaurantIds.length>0&&giftRestaurants!==null&&form.giftRestaurantIds.every((id)=>giftRestaurants.some((restaurant)=>restaurant.id===id))&&form.giftTiers.length===3&&
+    form.giftTiers.every((tier,index)=>Number(tier.minimumOrder)>0&&(index===0||Number(tier.minimumOrder)>Number(form.giftTiers[index-1].minimumOrder)))
+  );
+
   const canSubmit=Boolean(
     form.imageUrl.startsWith("http") &&
+    giftConfigValid &&
     (form.linkType!=="PRODUCTS" || (BANNER_OFFER_SERVICES.includes(form.service) && form.productIds.length>0)) &&
     (form.linkType!=="RESTAURANT" || form.linkTargetId.trim()) &&
     (form.linkType!=="SERVICE" || form.linkTargetId.trim()) &&
@@ -1743,6 +1777,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
   const submit=async(e:React.FormEvent)=>{e.preventDefault();
     if(!form.imageUrl){setError("Upload a banner image first (Choose file → wait for S3 upload).");return;}
     if(!form.imageUrl.startsWith("http")){setError("Upload the image to S3 first (use the file picker above).");return;}
+    if(form.dealType==="FOOD_GIFT_TIERS"&&!giftConfigValid){setError("Choose at least one restaurant and set increasing minimum order amounts for all three drink sizes.");return;}
     if(form.linkType==="PRODUCTS"&&!BANNER_OFFER_SERVICES.includes(form.service)){
       setError("Product offers work for Food, Grocery, Vegetables, Mart, or Medicine.");
       return;
@@ -1768,11 +1803,13 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       linkType:form.linkType,
       linkTargetId:form.linkType==="NONE"||form.linkType==="PRODUCTS"?null:form.linkTargetId.trim()||null,
       productIds:form.linkType==="PRODUCTS"?form.productIds:[],
-      dealType:form.linkType==="PRODUCTS"?form.dealType:"NONE",
+      dealType:form.dealType==="FOOD_GIFT_TIERS"?form.dealType:form.linkType==="PRODUCTS"?form.dealType:"NONE",
+      giftTiers:form.dealType==="FOOD_GIFT_TIERS"?form.giftTiers.map(({minimumOrder,bottleSizeMl})=>({minimumOrder,bottleSizeMl,gifts:[]})):[],
+      giftRestaurantIds:form.dealType==="FOOD_GIFT_TIERS"?form.giftRestaurantIds:[],
       dealValue:form.linkType==="PRODUCTS"?Number(form.dealValue)||0:0,
       buyQty:form.linkType==="PRODUCTS"?Math.max(1,Math.floor(Number(form.buyQty)||1)):1,
       getQty:form.linkType==="PRODUCTS"?Math.max(1,Math.floor(Number(form.getQty)||1)):1,
-      maxCustomers:form.linkType==="PRODUCTS"?Math.max(0,Math.floor(Number(form.maxCustomers)||0)):0,
+      maxCustomers:form.dealType==="FOOD_GIFT_TIERS"?0:form.linkType==="PRODUCTS"?Math.max(0,Math.floor(Number(form.maxCustomers)||0)):0,
       endsAt:form.linkType==="PRODUCTS"&&form.endsAt?new Date(form.endsAt).toISOString():null,
       sortOrder:Number(form.sortOrder)||0,
     };
@@ -1782,9 +1819,16 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       onDone();
     }catch(e){setError(e instanceof Error?e.message:`Could not ${banner?"update":"create"} this banner`);}finally{setBusy(false);}
   };
-  return <form className="auth-form inline-form" onSubmit={(e)=>void submit(e)}>
+  return <form className="auth-form inline-form banner-form" onSubmit={(e)=>void submit(e)}>
+    <label>Automatic free drink offer
+      <select value={form.dealType==="FOOD_GIFT_TIERS"?"ON":"OFF"} onChange={(e)=>setForm((current)=>e.target.value==="ON"?{...current,service:"FOOD",linkType:"NONE",linkTargetId:"",productIds:[],dealType:"FOOD_GIFT_TIERS",giftTiers:current.giftTiers.length===3?current.giftTiers:DEFAULT_FOOD_GIFT_TIERS}:{...current,dealType:"NONE",giftTiers:current.giftTiers})}>
+        <option value="OFF">No automatic drink offer</option>
+        <option value="ON">Free drink by food order total</option>
+      </select>
+    </label>
+    {form.dealType==="FOOD_GIFT_TIERS"&&<p className="muted-note">All menu items at the restaurants you select below qualify. The threshold uses the food subtotal; the selected tier is added to the order as a free drink for the restaurant to fulfill.</p>}
     <label>Service category
-      <select value={form.service} onChange={(e)=>setForm({...form,service:e.target.value as BannerServiceKey,productIds:[]})}>
+      <select value={form.service} disabled={form.dealType==="FOOD_GIFT_TIERS"} onChange={(e)=>setForm({...form,service:e.target.value as BannerServiceKey,productIds:[]})}>
         {BANNER_SERVICE_OPTIONS.map((o)=><option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>
@@ -1793,13 +1837,30 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     <label>Subtitle (optional)<input value={form.subtitle} onChange={(e)=>setForm({...form,subtitle:e.target.value})} placeholder="e.g. First 20 customers only"/></label>
     <label>Display order<input type="number" value={form.sortOrder} onChange={(e)=>setForm({...form,sortOrder:e.target.value})} placeholder="0"/></label>
     <label>Tapping this banner opens
-      <select value={form.linkType} onChange={(e)=>setForm({...form,linkType:e.target.value as AdminBanner["linkType"],linkTargetId:"",productIds:[]})}>
+      <select value={form.linkType} disabled={form.dealType==="FOOD_GIFT_TIERS"} onChange={(e)=>setForm({...form,linkType:e.target.value as AdminBanner["linkType"],linkTargetId:"",productIds:[]})}>
         <option value="PRODUCTS">Offered products (recommended)</option>
         <option value="NONE">Nothing (display only)</option>
         <option value="RESTAURANT">A restaurant</option>
         <option value="SERVICE">A service tab</option>
       </select>
     </label>
+    {form.dealType==="FOOD_GIFT_TIERS"&&<fieldset className="target-picker banner-eligible-restaurants">
+      <legend>Restaurants included in this offer</legend>
+      <p>Choose one or more restaurants. Every menu item from a selected restaurant can count toward the order minimum.</p>
+      {giftRestaurants===null?<small>Loading restaurants…</small>:!giftRestaurants.length?<p className="auth-error">No restaurants were found.</p>:
+        <div className="restaurant-offer-picker">{giftRestaurants.map((restaurant)=><label key={restaurant.id} className="checkbox-label">
+          <input type="checkbox" checked={form.giftRestaurantIds.includes(restaurant.id)} onChange={()=>setForm((current)=>({...current,giftRestaurantIds:current.giftRestaurantIds.includes(restaurant.id)?current.giftRestaurantIds.filter((id)=>id!==restaurant.id):[...current.giftRestaurantIds,restaurant.id]}))}/>
+          <span>{restaurant.name}<small>{restaurant.status==="ACTIVE"?"Available":"Currently inactive"}</small></span>
+        </label>)}</div>}
+    </fieldset>}
+    {form.dealType==="FOOD_GIFT_TIERS"&&<fieldset className="target-picker banner-gift-tiers">
+      <legend>Free drink tiers</legend>
+      {form.giftTiers.map((tier,tierIndex)=><div key={tier.bottleSizeMl} style={{borderBottom:"1px solid #e7e7e7",padding:"10px 0"}}>
+          <label>Order minimum for {tier.bottleSizeMl>=1000?`${tier.bottleSizeMl/1000} L`:`${tier.bottleSizeMl} ml`} (₹)
+            <input type="number" min="1" value={tier.minimumOrder} onChange={(e)=>setForm((current)=>({...current,giftTiers:current.giftTiers.map((item,index)=>index===tierIndex?{...item,minimumOrder:Number(e.target.value)}:item)}))}/>
+          </label>
+        </div>)}
+    </fieldset>}
     {form.linkType==="RESTAURANT"&&<label>Restaurant ID<input value={form.linkTargetId} onChange={(e)=>setForm({...form,linkTargetId:e.target.value})} placeholder="Paste the restaurant's ID from the Vendors page"/></label>}
     {form.linkType==="SERVICE"&&<label>Service
       <select value={form.linkTargetId} onChange={(e)=>setForm({...form,linkTargetId:e.target.value})}>
@@ -1860,7 +1921,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
           </fieldset>}
     </>}
     {error&&<p className="auth-error">{error}</p>}
-    {!canSubmit&&!error&&<p className="muted-note">{!form.imageUrl.startsWith("http")?"Upload a banner image first.":form.linkType==="PRODUCTS"&&!form.productIds.length?(form.service==="FOOD"?"Select at least one food item below.":"Select at least one product below."):"Fill the required fields above."}</p>}
+    {!canSubmit&&!error&&<p className="muted-note">{!form.imageUrl.startsWith("http")?"Upload a banner image first.":form.dealType==="FOOD_GIFT_TIERS"&&!form.giftRestaurantIds.length?"Choose at least one restaurant for this drink offer.":form.linkType==="PRODUCTS"&&!form.productIds.length?(form.service==="FOOD"?"Select at least one food item below.":"Select at least one product below."):"Fill the required fields above."}</p>}
     <div style={{display:"flex",gap:8}}>
       <button className="primary" disabled={busy||!canSubmit}>{busy?"Saving…":banner?"Save changes":"Add banner"}</button>
       {banner&&<button type="button" className="secondary" disabled={busy} onClick={onDone}>Cancel</button>}
@@ -1889,9 +1950,9 @@ function PricingSettingsPanel(){
 
   if(!form)return <div className="inline-form"><p className="muted-note">{error||"Loading pricing settings…"}</p></div>;
 
-  return <form className="auth-form inline-form" onSubmit={(e)=>void save(e)}>
-    <h4 style={{margin:"0 0 4px",fontSize:11}}>Platform fees & tax</h4>
-    <div className="permission-grid" style={{gridTemplateColumns:"repeat(auto-fill,minmax(180px,1fr))"}}>
+  return <form className="auth-form inline-form discount-panel pricing-settings-panel" onSubmit={(e)=>void save(e)}>
+    <div className="discount-panel-heading"><span className="discount-icon">₹</span><div><h4>Platform fees & tax</h4><p>Set the charges and commission used when new orders are placed.</p></div></div>
+    <div className="permission-grid pricing-fields" style={{gridTemplateColumns:"repeat(auto-fill,minmax(180px,1fr))"}}>
       <label>Delivery fee (₹)<input type="number" min={0} step="1" value={form.deliveryFee} onChange={(e)=>setForm({...form,deliveryFee:Number(e.target.value)})}/></label>
       <label>Platform fee (₹)<input type="number" min={0} step="1" value={form.platformFee} onChange={(e)=>setForm({...form,platformFee:Number(e.target.value)})}/></label>
       <label>Tax rate (%)<input type="number" min={0} max={100} step="0.1" value={form.taxRatePercent} onChange={(e)=>setForm({...form,taxRatePercent:Number(e.target.value)})}/></label>
@@ -1916,10 +1977,10 @@ function ServicePricingPanel(){
   const update=(service:AdminServicePricing["service"],field:keyof Omit<AdminServicePricing,"service">,value:number)=>setRows((current)=>current?.map((row)=>row.service===service?{...row,[field]:value}:row)??null);
   const save=async(row:AdminServicePricing)=>{setBusy(row.service);setError("");try{await adminApi(`/service-pricing/${encodeURIComponent(row.service)}`,{method:"PATCH",body:JSON.stringify(row)});await load();}catch(e){setError(e instanceof Error?e.message:"Could not save service pricing");}finally{setBusy(null);}};
   if(!rows)return <div className="inline-form"><p className="muted-note">{error||"Loading ride and parcel pricing…"}</p></div>;
-  return <div className="auth-form inline-form">
-    <h4 style={{margin:"0 0 4px",fontSize:11}}>Bike taxi & parcel pricing</h4>
+  return <div className="auth-form inline-form discount-panel service-pricing-panel">
+    <div className="discount-panel-heading"><span className="discount-icon">↗</span><div><h4>Bike taxi & parcel pricing</h4><p>Set fare components and the partner share for ride and parcel orders.</p></div></div>
     {error&&<p className="auth-error">{error}</p>}
-    <div className="directory">{rows.map((row)=><article key={row.service}>
+    <div className="directory service-pricing-list">{rows.map((row)=><article key={row.service} className="service-pricing-row">
       <i>{row.service[0]}</i>
       <span><b>{row.service}</b><small>Fare = base + per km + platform fee. Partner payout is calculated from fare.</small></span>
       <label>Base ₹<input type="number" min={0} step="1" value={row.baseFare} onChange={(e)=>update(row.service,"baseFare",Number(e.target.value))}/></label>
@@ -1944,13 +2005,13 @@ function CouponsPanel(){
 
   const describe=(c:AdminCoupon)=>c.type==="FREE_DELIVERY"?"Free delivery":c.type==="PERCENT"?`${c.value}% off${c.maxDiscount?` up to ₹${c.maxDiscount}`:""}`:`₹${c.value} off`;
 
-  return <div>
-    <h4 style={{margin:"0 0 10px",fontSize:11}}>Coupon codes</h4>
+  return <div className="discount-panel coupons-panel">
+    <div className="discount-panel-heading"><span className="discount-icon">%</span><div><h4>Coupon codes</h4><p>Create promo codes and control where customers can use them.</p></div></div>
     {error&&<p className="auth-error">{error}</p>}
     <PrimaryActionButton label={showCreate?"Cancel":"+ Create Coupon"} onClick={()=>setShowCreate(!showCreate)}/>
     {showCreate&&<CreateCouponForm onCreated={()=>{setShowCreate(false);void load();}}/>}
     {coupons===null?<Empty title="Loading…" copy="Fetching coupons."/>:!coupons.length?<Empty title="No coupons yet" copy="Create one above to offer customers a discount code."/>:
-    <div className="directory">{coupons.map((c)=><article key={c.id}>
+    <div className="directory coupon-list">{coupons.map((c)=><article key={c.id} className="coupon-card">
       <i>%</i>
       <span><b>{c.code}</b><small>{describe(c)}{c.minOrder>0?` • min order ₹${c.minOrder}`:""}{c.title&&c.title!==c.code?` • ${c.title}`:""} • {c.targetFoodItemIds.length?`${c.targetFoodItemIds.length} selected food item${c.targetFoodItemIds.length===1?"":"s"}`:c.targetRestaurantIds.length?`${c.targetRestaurantIds.length} selected restaurant${c.targetRestaurantIds.length===1?"":"s"}`:"All restaurants"}{c.showOnHome?" • Shown on app home":""}</small></span>
       <span className={`status status-${c.active?"active":"suspended"}`}>● {c.active?"Active":"Inactive"}</span>
@@ -1997,7 +2058,7 @@ function CreateCouponForm({onCreated}:{onCreated:()=>void}){
       onCreated();
     }catch(e){setError(e instanceof Error?e.message:"Could not create this coupon");}finally{setBusy(false);}
   };
-  return <form className="auth-form inline-form" onSubmit={(e)=>void submit(e)}>
+  return <form className="auth-form inline-form coupon-create-form" onSubmit={(e)=>void submit(e)}>
     <label>Code<input required value={form.code} onChange={(e)=>setForm({...form,code:e.target.value.toUpperCase()})}/></label>
     <label>Title (optional)<input value={form.title} onChange={(e)=>setForm({...form,title:e.target.value})}/></label>
     <label>Description (optional)<input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})} placeholder="Short message shown to customers"/></label>
@@ -2011,22 +2072,22 @@ function CreateCouponForm({onCreated}:{onCreated:()=>void}){
     {form.type!=="FREE_DELIVERY"&&<label>{form.type==="PERCENT"?"Percent off":"Amount off (₹)"}<input required type="number" min="1" value={form.value} onChange={(e)=>setForm({...form,value:e.target.value})}/></label>}
     <label>Minimum order (₹)<input type="number" min="0" value={form.minOrder} onChange={(e)=>setForm({...form,minOrder:e.target.value})}/></label>
     {form.type==="PERCENT"&&<label>Max discount cap (₹, optional)<input type="number" min="0" value={form.maxDiscount} onChange={(e)=>setForm({...form,maxDiscount:e.target.value})}/></label>}
-    <fieldset className="target-picker">
+    <fieldset className="target-picker coupon-restaurant-picker">
       <legend>Apply offer to restaurants</legend>
       <p>Leave every restaurant unchecked to make this a platform-wide offer.</p>
-      {restaurants===null?<small>Loading restaurants…</small>:restaurants.map((restaurant)=><label key={restaurant.id} className="checkbox-label">
+      {restaurants===null?<small>Loading restaurants…</small>:<div className="coupon-restaurant-grid">{restaurants.map((restaurant)=><label key={restaurant.id} className="checkbox-label coupon-option">
         <input type="checkbox" checked={form.targetRestaurantIds.includes(restaurant.id)} onChange={()=>void toggleRestaurant(restaurant.id)}/>
-        {restaurant.name} <small>({restaurant.area})</small>
-      </label>)}
+        <span>{restaurant.name}<small>{restaurant.area}</small></span>
+      </label>)}</div>}
     </fieldset>
-    {form.targetRestaurantIds.length>0&&<fieldset className="target-picker">
+    {form.targetRestaurantIds.length>0&&<fieldset className="target-picker coupon-food-picker">
       <legend>Optional: only selected food items</legend>
       <p>Leave all food items unchecked to apply the offer to the entire selected restaurant.</p>
-      {form.targetRestaurantIds.map((restaurantId)=>{
+      <div className="coupon-food-groups">{form.targetRestaurantIds.map((restaurantId)=>{
         const restaurant=restaurants?.find((item)=>item.id===restaurantId);
         const items=menus[restaurantId];
-        return <div key={restaurantId} className="food-target-group"><b>{restaurant?.name||"Restaurant"}</b>{items===undefined?<small>Loading food items…</small>:items.length===0?<small>No food items available.</small>:items.map((item)=><label key={item.id} className="checkbox-label small"><input type="checkbox" checked={form.targetFoodItemIds.includes(item.id)} onChange={()=>toggleFood(item.id)}/>{item.name} • ₹{item.price}</label>)}</div>;
-      })}
+        return <div key={restaurantId} className="food-target-group"><b>{restaurant?.name||"Restaurant"}</b>{items===undefined?<small>Loading food items…</small>:items.length===0?<small>No food items available.</small>:items.map((item)=><label key={item.id} className="checkbox-label small coupon-option"><input type="checkbox" checked={form.targetFoodItemIds.includes(item.id)} onChange={()=>toggleFood(item.id)}/><span>{item.name}<small>₹{item.price}</small></span></label>)}</div>;
+      })}</div>
     </fieldset>}
     <label className="checkbox-label"><input type="checkbox" checked={form.showOnHome} onChange={(e)=>setForm({...form,showOnHome:e.target.checked})}/>Show this offer below the customer app home search bar</label>
     {error&&<p className="auth-error">{error}</p>}
