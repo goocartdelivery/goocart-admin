@@ -9,6 +9,9 @@ Updated 2026-12-13. Scope: Admin Panel only.
 - Added Franchise Admin branch management and tenant settings navigation; Branch Admin is limited in the UI to assigned branch management.
 - Implemented backend-connected franchise onboarding, lifecycle/status updates, plan assignment, service entitlements, location, branch operations, tenant admin provisioning, configuration versions and rollback.
 - Added a searchable franchise directory, plan management, onboarding progress, responsive styling and empty/loading/error/success states.
+- Added per-unit vegetable option pricing in product create/edit forms, with proportional gram/kilogram defaults and editable prices.
+- Exposed Edit/Delete for product-derived subcategories while keeping top-level deletion guarded when products are still attached.
+- Added direct franchise onboarding actions for creating the first branch and franchise administrator.
 - Added screen audit, feature gap analysis, API mapping and permission matrix documents.
 
 ## Remaining

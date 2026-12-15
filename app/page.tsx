@@ -28,7 +28,7 @@ function DatabaseImage({value,alt="",className,fallback=""}:{value:unknown;alt?:
 const money = (value:number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 const label = (value:string) => value.replaceAll("_"," ").toLowerCase().replace(/\b\w/g,(x)=>x.toUpperCase());
 const terminalStatuses=["DELIVERED","COMPLETED","CANCELLED_BY_ADMIN","VENDOR_REJECTED"];
-type CatalogProduct = { id:string; service:Service; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
+type CatalogProduct = { id:string; service:Service; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; basePrice?:number; mrp:number|null; unit:string|null; variants?:{key:string;name:string;unit?:string;price:number}[]; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
 
 function detail(order:Order,key:string,fallback="—"){const value=order.details[key];return typeof value==="string"||typeof value==="number"?String(value):fallback;}
 function orderSummary(order:Order){const items=Array.isArray(order.details.items)?order.details.items as {name?:string;qty?:number}[]:[];if(items.length)return items.map((x)=>`${x.qty||1}× ${x.name||"Item"}`).join(", ");return order.service==="Parcel"?detail(order,"packageType","Parcel"): `${detail(order,"distance","4.2")} km trip`;}
@@ -353,7 +353,7 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
   useEffect(()=>{if(!catalogCategories?.length)return;let cancelled=false;void Promise.all(catalogCategories.map(async(category)=>{try{const rows=await loadCatalogSubcategories(catalogServiceName(category));const artwork=rows.find((row)=>imageSource(row));return [category.key,artwork?imageSource(artwork):""] as const;}catch{return [category.key,""] as const;}})).then((entries)=>{if(!cancelled)setCategoryArtwork(Object.fromEntries(entries.filter(([,image])=>Boolean(image))));});return()=>{cancelled=true;};},[catalogCategories]);
   const refresh=()=>{if(service&&productsReady)void loadProducts(service,subcategory);};
   const saveTopCategory=async()=>{await loadCategories();setShowAddCategory(false);setEditingCategory(null);};
-  const deleteTopCategory=async(category:CatalogCategoryRow)=>{if(!confirm(`Delete category “${category.label}”? Categories with products or subcategories cannot be removed.`))return;try{await adminApi(`/catalog-categories/${category.id}`,{method:"DELETE"});if(service&&category.label===service)selectService(null);await loadCategories();}catch(e){setError(e instanceof Error?e.message:"Could not delete category.");}};
+  const deleteTopCategory=async(category:CatalogCategoryRow)=>{if(!confirm(`Delete category “${category.label}”? Remove or move its products and subcategories first.`))return;try{await adminApi(`/catalog-categories/${category.id}`,{method:"DELETE"});if(service&&category.label===service)selectService(null);await loadCategories();}catch(e){setError(e instanceof Error?e.message:"Could not delete category.");}};
   const deleteSubcategory=async(category:CatalogCategoryRow)=>{if(!confirm(`Delete subcategory “${category.label}”? Its products will become uncategorized.`))return;try{await adminApi(`/product-categories/${category.id}`,{method:"DELETE"});setSubcategories(await loadCatalogSubcategories(category.service??service??"Grocery"));if(subcategory===category.key)setSubcategory("");refresh();}catch(e){setError(e instanceof Error?e.message:"Could not delete subcategory.");}};
   const remove=async(id:string)=>{if(!confirm("Delete this product?"))return;try{await adminApi(`/products/${id}`,{method:"DELETE"});refresh();}catch(e){setError(e instanceof Error?e.message:"Could not delete this product");}};
   const adjustStock=async(id:string,amount:number)=>{const ok=await act({action:"stock.adjust",id,amount});if(ok)refresh();};
@@ -372,7 +372,7 @@ function AdminCatalog({act,busy}:{act:(x:Record<string,unknown>)=>Promise<boolea
     </section>
     {service&&(productService||service==="Food")&&<section className="catalog-level"><div className="catalog-level-head"><span><h2>{service==="Food"?"Food subcategories":"Subcategories"}</h2><small>Live {service} subcategories</small></span><button className="secondary" onClick={()=>{setShowAddSubcategory(!showAddSubcategory);setEditingSubcategory(null);}}>＋ Add subcategory</button></div>
       {showAddSubcategory&&<CatalogCategoryForm kind="product" service={service} onSaved={async()=>{setSubcategories(await loadCatalogSubcategories(service));setShowAddSubcategory(false);}} onCancel={()=>setShowAddSubcategory(false)}/>}
-      {loadingCategories?<p className="muted-note">Loading subcategories…</p>:<div className="catalog-subcategory-list">{subcategories.map((category)=><div className="catalog-subcategory-item" key={category.id}><button type="button" className={subcategory===category.key?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory(category.key)}><DatabaseImage value={category} fallback={category.label[0]}/>{category.label}</button>{!category.source&&<><button className="secondary" onClick={()=>setEditingSubcategory(category)}>Edit</button><button className="secondary danger-text" onClick={()=>void deleteSubcategory(category)}>Delete</button></>}{category.source==="product"&&<small className="muted-note">From products</small>}</div>)}{!subcategories.length&&<small className="muted-note">No {service} subcategories are saved in the backend yet.</small>}{productService&&<button className={subcategory===""?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory("")}>Uncategorized</button>}</div>}
+      {loadingCategories?<p className="muted-note">Loading subcategories…</p>:<div className="catalog-subcategory-list">{subcategories.map((category)=><div className="catalog-subcategory-item" key={category.id}><button type="button" className={subcategory===category.key?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory(category.key)}><DatabaseImage value={category} fallback={category.label[0]}/>{category.label}</button><button className="secondary" onClick={()=>setEditingSubcategory(category)}>Edit</button><button className="secondary danger-text" onClick={()=>void deleteSubcategory(category)}>Delete</button>{category.source==="product"&&<small className="muted-note">From products · saved when edited</small>}</div>)}{!subcategories.length&&<small className="muted-note">No {service} subcategories are saved in the backend yet.</small>}{productService&&<button className={subcategory===""?"catalog-chip active":"catalog-chip"} onClick={()=>setSubcategory("")}>Uncategorized</button>}</div>}
       {editingSubcategory&&<CatalogCategoryForm kind="product" service={service} category={editingSubcategory} onSaved={async()=>{setSubcategories(await loadCatalogSubcategories(service));setEditingSubcategory(null);}} onCancel={()=>setEditingSubcategory(null)}/>}
     </section>}
     {service==="Food"&&<p className="muted-note">Food dishes stay attached to each vendor. Manage the menu items under Vendors → Menu.</p>}
@@ -398,10 +398,17 @@ function CatalogCategoryForm({kind,service,category,onSaved,onCancel}:{kind:"cat
 }
 function slugKey(value:string){return value.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");}
 
+function quantityGrams(value:string){const match=value.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(kg|kgs|g|gm|gms|gram|grams)\b/);if(!match)return null;return Number(match[1])*(match[2].startsWith("kg")?1000:1);}
+function ProductOptionsEditor({value,onChange,basePrice,baseUnit}:{value:{key:string;name:string;unit:string;price:string}[];onChange:(value:{key:string;name:string;unit:string;price:string}[])=>void;basePrice:number;baseUnit:string}){
+  const derive=(unit:string)=>{const base=quantityGrams(baseUnit),quantity=quantityGrams(unit);return base&&quantity&&basePrice>0?(basePrice*quantity/base).toFixed(2):"";};
+  return <fieldset className="target-picker"><legend>Pack size prices</legend><p>Base price: ₹{basePrice || "—"} per {baseUnit || "unit"}. Each pack has its own customer price; matching weights are calculated proportionally. For example, ₹60/kg becomes ₹30 for 500g. Banner combos use the price of each selected pack.</p>{value.map((variant,index)=><div key={variant.key} className="row-actions" style={{display:"flex",gap:8,alignItems:"end"}}><label>Option name<input required value={variant.name} placeholder="Half kilo" onChange={(e)=>onChange(value.map((row,i)=>i===index?{...row,name:e.target.value}:row))}/></label><label>Quantity<input value={variant.unit} placeholder="500 g" onChange={(e)=>onChange(value.map((row,i)=>i===index?{...row,unit:e.target.value,price:row.price||derive(e.target.value)}:row))}/></label><label>Price (₹)<input required type="number" min="0" step="0.01" value={variant.price} onChange={(e)=>onChange(value.map((row,i)=>i===index?{...row,price:e.target.value}:row))}/></label><button type="button" className="secondary danger-text" onClick={()=>onChange(value.filter((_,i)=>i!==index))}>Remove</button></div>)}<button type="button" className="secondary" onClick={()=>onChange([...value,{key:`option-${Date.now()}`,name:"",unit:"",price:""}])}>＋ Add quantity option</button></fieldset>;
+}
+
 function CreateProductForm({defaults,services,categories,onCreated,onCancel}:{defaults?:{service:Service;category:string};services:Service[];categories:CatalogCategoryRow[];onCreated:()=>void;onCancel?:()=>void}){
   const [form,setForm]=useState({
     service:defaults?.service??"Grocery",
     name:"",description:"",imageUrl:"",price:"",stock:"0",mrp:"",unit:"",
+    variants:[] as {key:string;name:string;unit:string;price:string}[],
     category:defaults?.category??"",
     prescriptionRequired:false,
   });
@@ -411,7 +418,7 @@ function CreateProductForm({defaults,services,categories,onCreated,onCancel}:{de
   useEffect(()=>{let cancelled=false;void adminApi<{categories:CatalogCategoryRow[]}>(`/product-categories?service=${encodeURIComponent(form.service)}`).then((result)=>{if(!cancelled){setSubs(result.categories);setSubcategoryError("");}}).catch((error)=>{if(!cancelled){setSubs([]);setSubcategoryError(error instanceof Error?error.message:"Could not load subcategories from the backend.");}});return()=>{cancelled=true;};},[form.service]);
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
-      await adminApi("/products",{method:"POST",body:JSON.stringify({service:form.service,name:form.name,description:form.description,imageUrl:form.imageUrl,price:Number(form.price),stock:Number(form.stock),mrp:form.mrp?Number(form.mrp):null,unit:form.unit||undefined,category:form.category||undefined,prescriptionRequired:form.prescriptionRequired})});
+      await adminApi("/products",{method:"POST",body:JSON.stringify({service:form.service,name:form.name,description:form.description,imageUrl:form.imageUrl,basePrice:Number(form.price),stock:Number(form.stock),mrp:form.mrp?Number(form.mrp):null,unit:form.unit||undefined,variants:form.variants.map((v)=>({...v,price:Number(v.price)})),category:form.category||undefined,prescriptionRequired:form.prescriptionRequired})});
       onCreated();
     }catch(e){setError(e instanceof Error?e.message:"Could not create this product");}finally{setBusy(false);}
   };
@@ -431,9 +438,10 @@ function CreateProductForm({defaults,services,categories,onCreated,onCancel}:{de
     <ImageUploadField label="Product photo" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
     <label>Product name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
     <label>Description (optional)<input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})}/></label>
-    <label>Price (₹)<input required type="number" min="1" value={form.price} onChange={(e)=>setForm({...form,price:e.target.value})}/></label>
+    <label>{form.service==="Vegetables"?"Base price (₹)":"Price (₹)"}<input required type="number" min="1" step="0.01" value={form.price} onChange={(e)=>setForm({...form,price:e.target.value})}/></label>
     <label>MRP (₹, optional)<input type="number" min="0" value={form.mrp} onChange={(e)=>setForm({...form,mrp:e.target.value})}/></label>
     <label>Unit / pack size (optional)<input value={form.unit} onChange={(e)=>setForm({...form,unit:e.target.value})}/></label>
+    {form.service==="Vegetables"&&<ProductOptionsEditor basePrice={Number(form.price)} baseUnit={form.unit} value={form.variants} onChange={(variants)=>setForm({...form,variants})}/>}
     <label>Stock<input type="number" min="0" value={form.stock} onChange={(e)=>setForm({...form,stock:e.target.value})}/></label>
     {form.service==="Medicine"&&<label className="checkbox-label"><input type="checkbox" checked={form.prescriptionRequired} onChange={(e)=>setForm({...form,prescriptionRequired:e.target.checked})}/>Prescription required (Rx)</label>}
     {error&&<p className="auth-error">{error}</p>}
@@ -453,6 +461,7 @@ function EditProductForm({product,categories,onSaved,onCancel}:{product:CatalogP
     stock:String(product.stock),
     mrp:product.mrp!=null?String(product.mrp):"",
     unit:product.unit??"",
+    variants:(product.variants??[]).map((v)=>({key:v.key,name:v.name,unit:v.unit??"",price:String(v.price)})),
     category:product.category??"",
     prescriptionRequired:Boolean(product.prescriptionRequired),
   });
@@ -465,10 +474,11 @@ function EditProductForm({product,categories,onSaved,onCancel}:{product:CatalogP
         name:form.name,
         description:form.description,
         imageUrl:form.imageUrl||null,
-        price:Number(form.price),
+        basePrice:Number(form.price),
         stock:Number(form.stock),
         mrp:form.mrp?Number(form.mrp):null,
         unit:form.unit,
+        variants:form.variants.map((v)=>({...v,price:Number(v.price)})),
         category:form.category,
         prescriptionRequired:form.prescriptionRequired,
       })});
@@ -486,9 +496,10 @@ function EditProductForm({product,categories,onSaved,onCancel}:{product:CatalogP
     <ImageUploadField label="Product photo" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
     <label>Product name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
     <label>Description (optional)<input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})}/></label>
-    <label>Price (₹)<input required type="number" min="1" value={form.price} onChange={(e)=>setForm({...form,price:e.target.value})}/></label>
+    <label>{product.service==="Vegetables"?"Base price (₹)":"Price (₹)"}<input required type="number" min="1" step="0.01" value={form.price} onChange={(e)=>setForm({...form,price:e.target.value})}/></label>
     <label>MRP (₹, optional)<input type="number" min="0" value={form.mrp} onChange={(e)=>setForm({...form,mrp:e.target.value})}/></label>
     <label>Unit / pack size (optional)<input value={form.unit} onChange={(e)=>setForm({...form,unit:e.target.value})}/></label>
+    {product.service==="Vegetables"&&<ProductOptionsEditor basePrice={Number(form.price)} baseUnit={form.unit} value={form.variants} onChange={(variants)=>setForm({...form,variants})}/>}
     <label>Stock<input type="number" min="0" value={form.stock} onChange={(e)=>setForm({...form,stock:e.target.value})}/></label>
     {product.service==="Medicine"&&<label className="checkbox-label"><input type="checkbox" checked={form.prescriptionRequired} onChange={(e)=>setForm({...form,prescriptionRequired:e.target.checked})}/>Prescription required (Rx)</label>}
     {error&&<p className="auth-error">{error}</p>}
@@ -643,6 +654,7 @@ function AdminVendors(){
 
   return <WorkspacePage eyebrow="VENDOR ACCOUNTS" title="Restaurants & owners" copy="Create vendors, link owners, control order acceptance, and manage each vendor's Vendor App team.">
     {error&&<p className="auth-error">{error}</p>}
+    {restaurants&&<Kpis items={[[String(restaurants.length),"Vendor locations","Registered"],[String(vendors.length),"Vendor accounts","Owners and staff"],[String(restaurants.filter((r)=>r.isOpen).length),"Open now","Accepting orders"],[money(restaurants.reduce((sum,r)=>sum+r.totalOrderValue,0)),"Order value","Across listed vendors"]]}/>}
     <FlowSteps steps={[
       ["1","Create vendor","Add restaurant details, a photo and the owner login credentials."],
       ["2","Set automation","Choose manual, auto, or smart auto-accept with kitchen capacity."],
@@ -989,19 +1001,23 @@ function AdminCustomers(){
   const [customers,setCustomers]=useState<AdminCustomerRow[]|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [query,setQuery]=useState("");
   const load=useCallback(async()=>{try{const r=await adminApi<{customers:AdminCustomerRow[]}>("/customers");setCustomers(r.customers);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load customers");}},[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);return()=>clearTimeout(initial);},[load]);
   const setStatus=async(id:string,status:string)=>{setBusy(true);try{await adminApi(`/customers/${id}/status`,{method:"PATCH",body:JSON.stringify({status})});await load();}catch(e){setError(e instanceof Error?e.message:"Could not update this customer");}finally{setBusy(false);}};
+  const filtered=customers?.filter((c)=>`${c.name} ${c.email} ${c.phone??""} ${c.id}`.toLowerCase().includes(query.trim().toLowerCase()))??[];
 
   return <WorkspacePage eyebrow="CUSTOMER ACCOUNTS" title="Customers" copy="Every registered customer, their order history and account status.">
     {error&&<p className="auth-error">{error}</p>}
+    {customers&&<Kpis items={[[String(customers.length),"Total customers","All accounts"],[String(customers.filter((c)=>c.status==="ACTIVE").length),"Active accounts","Can place orders"],[String(customers.reduce((sum,c)=>sum+c.completedOrders,0)),"Completed orders","Across all customers"],[money(customers.reduce((sum,c)=>sum+c.totalSpend,0)),"Lifetime spend","Recorded order value"]]}/>}
     {customers===null?<Empty title="Loading…" copy="Fetching customers."/>:!customers.length?<Empty title="No customers yet" copy="Customers appear here once they sign up in the app."/>:
-    <div className="directory">{customers.map((c)=><article key={c.id}>
+    <><label className="directory-search">Search customers<input type="search" value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Name, customer ID, email or phone"/></label>
+    {!filtered.length?<Empty title="No matching customers" copy="Try a different name, email, phone number or customer ID."/>:<div className="directory customer-directory">{filtered.map((c)=><article key={c.id}>
       <i>{c.name[0]||"?"}</i>
-      <span><b>{c.name}</b><small>{c.email}{c.phone?` • ${c.phone}`:""} • {c.orders} orders ({c.completedOrders} completed, {c.cancelledOrders} cancelled) • {money(c.totalSpend)} lifetime</small></span>
+      <span><b>{c.name}</b><small>{c.email}{c.phone?` • ${c.phone}`:""}</small><small>Joined {new Date(c.joinedAt).toLocaleDateString()} · Last order {c.lastOrderAt?new Date(c.lastOrderAt).toLocaleDateString():"No orders yet"}</small><small>{c.orders} total orders · {c.completedOrders} completed · {c.cancelledOrders} cancelled · {money(c.totalSpend)} lifetime spend</small></span>
       <span className={`status status-${c.status.toLowerCase()}`}>● {label(c.status)}</span>
       {c.status==="ACTIVE"?<button className="secondary" disabled={busy} onClick={()=>void setStatus(c.id,"SUSPENDED")}>Suspend</button>:<button className="secondary" disabled={busy} onClick={()=>void setStatus(c.id,"ACTIVE")}>Activate</button>}
-    </article>)}</div>}
+    </article>)}</div>}</>}
   </WorkspacePage>;
 }
 
@@ -1023,6 +1039,7 @@ function AdminPartners(){
 
   return <WorkspacePage eyebrow="DELIVERY FLEET" title="Delivery partners" copy="Approve new partners, and control who can go online and receive deliveries.">
     {error&&<p className="auth-error">{error}</p>}
+    {partners&&<Kpis items={[[String(partners.length),"Registered partners","All accounts"],[String(partners.filter((p)=>p.partnerApprovalStatus==="PENDING").length),"Pending review","Approval required"],[String(partners.filter((p)=>p.partnerOnline).length),"Online now","Live availability"],[String(partners.reduce((sum,p)=>sum+p.partnerCompletedDeliveries,0)),"Completed deliveries","All time"]]}/>}
     <FlowSteps steps={[
       ["1","Create partner login","Enter identity, KYC documents, bank details and a temporary password."],
       ["2","Verify & approve","Keep pending until documents are checked, or approve immediately."],
@@ -1046,7 +1063,9 @@ function AdminPartners(){
             <th>Rating</th>
             <th>Deliveries</th>
             <th>Delivery share</th>
-            <th>Status</th>
+            <th>Approval</th>
+            <th>Account</th>
+            <th>Availability</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -1065,8 +1084,10 @@ function AdminPartners(){
               <td>{[p.vehicleType,p.vehicleNumber].filter(Boolean).join(" ")||"—"}</td>
               <td>★ {(p.partnerRating||0).toFixed(1)}</td>
               <td>{p.partnerCompletedDeliveries}</td>
-              <td>{p.deliveryPayoutPercent??90}%</td>
-              <td><span className={`status status-${p.partnerOnline?"online":"suspended"}`}>● {p.partnerBusy?"On a delivery":p.partnerOnline?"Online":"Offline"}</span></td>
+              <td><b>{p.deliveryPayoutPercent??90}%</b><small className="partner-frequency">{label(p.settlementFrequency??"WEEKLY")} settlement</small></td>
+              <td><span className={`status status-${p.partnerApprovalStatus.toLowerCase()}`}>● {label(p.partnerApprovalStatus)}</span></td>
+              <td><span className={`status status-${p.status.toLowerCase()}`}>● {label(p.status)}</span></td>
+              <td><span className={`status status-${p.partnerOnline?"online":"offline"}`}>● {p.partnerBusy?"On a delivery":p.partnerOnline?"Online":"Offline"}</span></td>
               <td>
                 <div className="data-table-actions">
                   {p.partnerApprovalStatus==="PENDING"?<>
@@ -1080,7 +1101,7 @@ function AdminPartners(){
                 </div>
               </td>
             </tr>
-            {editing===p.id&&<tr className="data-table-edit-row"><td colSpan={10}><EditPartnerForm partner={p} onSaved={()=>{setEditing(null);void load();}}/></td></tr>}
+            {editing===p.id&&<tr className="data-table-edit-row"><td colSpan={12}><EditPartnerForm partner={p} onSaved={()=>{setEditing(null);void load();}}/></td></tr>}
           </Fragment>)}
         </tbody>
       </table>
@@ -1537,7 +1558,7 @@ function bannerDealPresetValue(b?:AdminBanner):string{
   if(b.dealType==="BUY_X_GET_Y")return "CUSTOM_BXGY";
   return "NONE";
 }
-type AdminProductOption = { id:string; name:string; service:string; price:number; stock:number; imageUrl?:string|null };
+type AdminProductOption = { id:string; name:string; service:string; price:number; stock:number; unit?:string|null; variants?:{key:string;name:string;unit?:string;price:number}[]; imageUrl?:string|null };
 const BANNER_SERVICE_OPTIONS:{value:BannerServiceKey;label:string}[] = [
   {value:"FOOD",label:"Food"},
   {value:"GROCERY",label:"Grocery"},
@@ -2022,7 +2043,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
             {catalog===null?<small>Loading catalog…</small>:!catalog.length?<small>No products in this category yet — add them under Catalog first.</small>:
               catalog.map((p)=><label key={p.id} className="checkbox-label">
                 <input type="checkbox" checked={form.productIds.includes(p.id)} onChange={()=>toggleProduct(p.id)}/>
-                {p.name} <small>₹{p.price} · stock {p.stock}</small>
+                {p.name} <small>₹{p.price}{p.unit?` / ${p.unit}`:""}{p.variants?.map((variant)=>` · ${variant.name}${variant.unit?` (${variant.unit})`:""} ₹${variant.price}`).join("")} · stock {p.stock}</small>
               </label>)}
           </fieldset>}
     </>}
