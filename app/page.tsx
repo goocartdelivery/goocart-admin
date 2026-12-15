@@ -1005,7 +1005,7 @@ function AdminCustomers(){
   </WorkspacePage>;
 }
 
-type AdminPartnerRow = { id:string; name:string; email:string; phone:string|null; photoUrl:string|null; vehicleType:string|null; vehicleNumber:string|null; licenceNumber:string|null; rcNumber:string|null; aadhaarNumber:string|null; panNumber:string|null; bankDetails:{accountNumber?:string;ifsc?:string;accountHolderName?:string}|null; status:string; partnerApprovalStatus:string; partnerOnline:boolean; partnerBusy:boolean; partnerRating:number; partnerCompletedDeliveries:number };
+type AdminPartnerRow = { id:string; name:string; email:string; phone:string|null; photoUrl:string|null; vehicleType:string|null; vehicleNumber:string|null; licenceNumber:string|null; rcNumber:string|null; aadhaarNumber:string|null; panNumber:string|null; bankDetails:{accountNumber?:string;ifsc?:string;accountHolderName?:string}|null; status:string; partnerApprovalStatus:string; partnerOnline:boolean; partnerBusy:boolean; partnerRating:number; partnerCompletedDeliveries:number; deliveryPayoutPercent?:number; settlementFrequency?:"PER_ORDER"|"DAILY"|"WEEKLY" };
 
 function AdminPartners(){
   const [partners,setPartners]=useState<AdminPartnerRow[]|null>(null);
@@ -1045,6 +1045,7 @@ function AdminPartners(){
             <th>Vehicle</th>
             <th>Rating</th>
             <th>Deliveries</th>
+            <th>Delivery share</th>
             <th>Status</th>
             <th>Actions</th>
           </tr>
@@ -1064,6 +1065,7 @@ function AdminPartners(){
               <td>{[p.vehicleType,p.vehicleNumber].filter(Boolean).join(" ")||"—"}</td>
               <td>★ {(p.partnerRating||0).toFixed(1)}</td>
               <td>{p.partnerCompletedDeliveries}</td>
+              <td>{p.deliveryPayoutPercent??90}%</td>
               <td><span className={`status status-${p.partnerOnline?"online":"suspended"}`}>● {p.partnerBusy?"On a delivery":p.partnerOnline?"Online":"Offline"}</span></td>
               <td>
                 <div className="data-table-actions">
@@ -1078,7 +1080,7 @@ function AdminPartners(){
                 </div>
               </td>
             </tr>
-            {editing===p.id&&<tr className="data-table-edit-row"><td colSpan={9}><EditPartnerForm partner={p} onSaved={()=>{setEditing(null);void load();}}/></td></tr>}
+            {editing===p.id&&<tr className="data-table-edit-row"><td colSpan={10}><EditPartnerForm partner={p} onSaved={()=>{setEditing(null);void load();}}/></td></tr>}
           </Fragment>)}
         </tbody>
       </table>
@@ -1088,7 +1090,7 @@ function AdminPartners(){
 
 function CreatePartnerForm({onCreated}:{onCreated:(record:{name:string;partnerId:string;email:string;phone:string;vehicle:string;approval:string;password:string})=>void}){
   const tenantScope=useTenantBranchChoice();
-  const [form,setForm]=useState({name:"",email:"",phone:"",photoUrl:"",vehicleType:"Bike",vehicleNumber:"",licenceNumber:"",aadhaarNumber:"",panNumber:"",bankAccountNumber:"",bankIfsc:"",bankAccountHolderName:"",initialPassword:"",approveNow:true});
+  const [form,setForm]=useState({name:"",email:"",phone:"",photoUrl:"",vehicleType:"Bike",vehicleNumber:"",licenceNumber:"",aadhaarNumber:"",panNumber:"",bankAccountNumber:"",bankIfsc:"",bankAccountHolderName:"",deliveryPayoutPercent:"90",settlementFrequency:"WEEKLY" as "PER_ORDER"|"DAILY"|"WEEKLY",initialPassword:"",approveNow:true});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
@@ -1099,6 +1101,7 @@ function CreatePartnerForm({onCreated}:{onCreated:(record:{name:string;partnerId
         vehicleType:form.vehicleType||null,vehicleNumber:form.vehicleNumber||null,licenceNumber:form.licenceNumber||null,
         aadhaarNumber:form.aadhaarNumber,panNumber:form.panNumber||undefined,
         bankDetails:(form.bankAccountNumber||form.bankIfsc||form.bankAccountHolderName)?{accountNumber:form.bankAccountNumber,ifsc:form.bankIfsc,accountHolderName:form.bankAccountHolderName}:null,
+        deliveryPayoutPercent:Number(form.deliveryPayoutPercent),settlementFrequency:form.settlementFrequency,
         initialPassword:form.initialPassword,approveNow:form.approveNow,...(tenantScope.body??{}),
       })});
       const record={name:form.name,partnerId:res.partner.id,email:form.email,phone:form.phone,vehicle:[form.vehicleType,form.vehicleNumber].filter(Boolean).join(" • "),approval:form.approveNow?"Approved":"Pending approval",password:form.initialPassword};
@@ -1117,6 +1120,8 @@ function CreatePartnerForm({onCreated}:{onCreated:(record:{name:string;partnerId
     <label>Driving licence number (optional)<input value={form.licenceNumber} onChange={(e)=>setForm({...form,licenceNumber:e.target.value})}/></label>
     <label>Vehicle type<input value={form.vehicleType} onChange={(e)=>setForm({...form,vehicleType:e.target.value})}/></label>
     <label>Vehicle number<input value={form.vehicleNumber} onChange={(e)=>setForm({...form,vehicleNumber:e.target.value})}/></label>
+    <label>Partner share of delivery fee (%)<input required type="number" min="0" max="100" step="0.1" value={form.deliveryPayoutPercent} onChange={(e)=>setForm({...form,deliveryPayoutPercent:e.target.value})}/></label>
+    <label>Settlement frequency<select value={form.settlementFrequency} onChange={(e)=>setForm({...form,settlementFrequency:e.target.value as typeof form.settlementFrequency})}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
     <p className="muted-note" style={{margin:"4px 0 -6px"}}>Bank account for delivery payouts</p>
     <label>Account number<input value={form.bankAccountNumber} onChange={(e)=>setForm({...form,bankAccountNumber:e.target.value})}/></label>
     <label>IFSC<input value={form.bankIfsc} onChange={(e)=>setForm({...form,bankIfsc:e.target.value.toUpperCase()})}/></label>
@@ -1143,6 +1148,8 @@ function EditPartnerForm({partner,onSaved}:{partner:AdminPartnerRow;onSaved:()=>
     bankAccountNumber:bank.accountNumber||"",
     bankIfsc:bank.ifsc||"",
     bankAccountHolderName:bank.accountHolderName||"",
+    deliveryPayoutPercent:String(partner.deliveryPayoutPercent??90),
+    settlementFrequency:partner.settlementFrequency??"WEEKLY" as "PER_ORDER"|"DAILY"|"WEEKLY",
   });
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -1158,6 +1165,8 @@ function EditPartnerForm({partner,onSaved}:{partner:AdminPartnerRow;onSaved:()=>
         aadhaarNumber:form.aadhaarNumber||null,
         panNumber:form.panNumber||null,
         bankDetails:(form.bankAccountNumber||form.bankIfsc||form.bankAccountHolderName)?{accountNumber:form.bankAccountNumber,ifsc:form.bankIfsc,accountHolderName:form.bankAccountHolderName}:null,
+        deliveryPayoutPercent:Number(form.deliveryPayoutPercent),
+        settlementFrequency:form.settlementFrequency,
       })});
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Could not save this delivery partner");}finally{setBusy(false);}
@@ -1171,6 +1180,8 @@ function EditPartnerForm({partner,onSaved}:{partner:AdminPartnerRow;onSaved:()=>
     <label>Driving licence number (optional)<input value={form.licenceNumber} onChange={(e)=>setForm({...form,licenceNumber:e.target.value})}/></label>
     <label>Vehicle type<input value={form.vehicleType} onChange={(e)=>setForm({...form,vehicleType:e.target.value})}/></label>
     <label>Vehicle number<input value={form.vehicleNumber} onChange={(e)=>setForm({...form,vehicleNumber:e.target.value})}/></label>
+    <label>Partner share of delivery fee (%)<input required type="number" min="0" max="100" step="0.1" value={form.deliveryPayoutPercent} onChange={(e)=>setForm({...form,deliveryPayoutPercent:e.target.value})}/></label>
+    <label>Settlement frequency<select value={form.settlementFrequency} onChange={(e)=>setForm({...form,settlementFrequency:e.target.value as typeof form.settlementFrequency})}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
     <p className="muted-note" style={{margin:"4px 0 -6px"}}>Bank account for delivery payouts</p>
     <label>Account number<input value={form.bankAccountNumber} onChange={(e)=>setForm({...form,bankAccountNumber:e.target.value})}/></label>
     <label>IFSC<input value={form.bankIfsc} onChange={(e)=>setForm({...form,bankIfsc:e.target.value.toUpperCase()})}/></label>
@@ -1494,7 +1505,7 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
   </div>;
 }
 
-type AdminPricingSettings = { deliveryFee:number; platformFee:number; taxRatePercent:number; restaurantDiscountThreshold:number; restaurantDiscountAmount:number; vendorCommissionPercent:number; deliveryPartnerPayout:number };
+type AdminPricingSettings = { deliveryFee:number; deliveryBaseKm:number; deliveryBaseFee:number; deliveryAdditionalPerKm:number; platformFee:number; taxRatePercent:number; restaurantDiscountThreshold:number; restaurantDiscountAmount:number; vendorCommissionPercent:number; deliveryPartnerPayout:number; defaultDeliveryPayoutPercent:number };
 type AdminCoupon = { id:string; code:string; title:string; description:string; type:"PERCENT"|"FLAT"|"FREE_DELIVERY"; value:number; minOrder:number; maxDiscount:number|null; active:boolean; targetRestaurantIds:string[]; targetFoodItemIds:string[]; showOnHome:boolean };
 type AdminServicePricing = { service:"Bike Taxi"|"Parcel"; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
 type BannerServiceKey = "FOOD"|"GROCERY"|"VEGETABLES"|"MART"|"MEDICINE"|"BIKE_TAXI"|"PARCEL";
@@ -1547,12 +1558,18 @@ type FinanceData = {
   byService:{service:string;orders:number;customerRevenue:number;platformNetRevenue:number;vendorPayable:number;partnerPayout:number}[];
   vendorSettlements:{vendorId:string;vendorName:string;orders:number;grossFoodSales:number;commission:number;payable:number;paid:number;pending:number}[];
 };
+type PartnerFinanceSummary={partnerId:string;partnerName:string;deliveryPayoutPercent:number;settlementFrequency:"PER_ORDER"|"DAILY"|"WEEKLY";deliveries:number;earned:number;paid:number;pending:number};
+type AdminPartnerSettlementSummary={partnerId:string;partnerName:string;deliveryPayoutPercent:number;settlementFrequency:FinanceSettlementFrequency;deliveries:number;earned:number;paid:number;pending:number};
+type AdminPartnerSettlementOrder={source:"FOOD"|"STORE"|"SERVICE";orderId:string;orderNumber:string;deliveredAt:string;distanceKm:number;deliveryFee:number;payoutPercent:number;payable:number;paid:number;pending:number};
+type AdminPartnerSettlementDetail={partner:{id:string;name:string;deliveryPayoutPercent:number;settlementFrequency:FinanceSettlementFrequency};orders:AdminPartnerSettlementOrder[];payouts:{id:string;frequency:FinanceSettlementFrequency;periodKey:string;amount:number;paymentMethod:string;paymentReference:string|null;notes:string;paidAt:string;deliveries:number}[];totals:{deliveryFees:number;earned:number;paid:number;pending:number}};
 
 function AdminFinance(){
   const [data,setData]=useState<FinanceData|null>(null);
+  const [partnerAccounts,setPartnerAccounts]=useState<AdminPartnerSettlementSummary[]>([]);
   const [error,setError]=useState("");
   const [selectedVendor,setSelectedVendor]=useState<{id:string;name:string}|null>(null);
-  const load=useCallback(async()=>{try{const result=await adminApi<FinanceData>("/finance");setData(result);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not calculate finance");}},[]);
+  const [selectedPartner,setSelectedPartner]=useState<{id:string;name:string}|null>(null);
+  const load=useCallback(async()=>{try{const [result,partnerResult]=await Promise.all([adminApi<FinanceData>("/finance"),adminApi<{partners:AdminPartnerSettlementSummary[]}>("/finance/partner-settlements").catch(()=>({partners:[]}))]);setData(result);setPartnerAccounts(partnerResult.partners);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not calculate finance");}},[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);return()=>clearTimeout(initial);},[load]);
   if(!data)return <WorkspacePage eyebrow="FINANCE LEDGER" title="Platform finance" copy="Review platform money and manage vendor payouts from this screen."><Empty title={error?"Finance unavailable":"Calculating…"} copy={error||"Reading order settlement records."}/></WorkspacePage>;
   const s=data.summary;
@@ -1573,6 +1590,10 @@ function AdminFinance(){
     <section className="finance-section"><div className="finance-section-heading"><div><small>RESTAURANT ACCOUNTS</small><h2>Vendor balances</h2><p>Choose a vendor to review orders, set a payout period, and record payment details.</p></div></div>
     {!data.vendorSettlements.length?<p className="finance-empty">No completed food orders are ready for settlement.</p>:<div className="finance-vendor-list">{data.vendorSettlements.map((row)=><article className="finance-vendor-card" key={row.vendorId}><div className="finance-vendor-name"><i>{row.vendorName[0]||"V"}</i><span><b>{row.vendorName}</b><small>{row.orders} delivered orders</small></span></div><div className="finance-vendor-stat"><small>Item sales</small><b>{money(row.grossFoodSales)}</b></div><div className="finance-vendor-stat"><small>Commission</small><b>{money(row.commission)}</b></div><div className="finance-vendor-stat"><small>Paid</small><b>{money(row.paid)}</b></div><div className="finance-vendor-stat finance-due"><small>Pending payout</small><b>{money(row.pending)}</b></div><button className="primary" onClick={()=>setSelectedVendor({id:row.vendorId,name:row.vendorName})}>Manage payouts</button></article>)}</div>}
     </section>
+    <section className="finance-section"><div className="finance-section-heading"><div><small>DELIVERY PARTNER ACCOUNTS</small><h2>Partner earnings and payouts</h2><p>Review delivery fees, each partner’s configured share, daily or weekly balances, and record payments.</p></div></div>
+    {!partnerAccounts.length?<p className="finance-empty">No completed partner deliveries are ready for settlement.</p>:<div className="finance-vendor-list">{partnerAccounts.map((row)=><article className="finance-vendor-card" key={row.partnerId}><div className="finance-vendor-name"><i>{row.partnerName[0]||"P"}</i><span><b>{row.partnerName}</b><small>{row.deliveries} completed deliveries · {row.deliveryPayoutPercent}% share · {row.settlementFrequency.replaceAll("_"," ")}</small></span></div><div className="finance-vendor-stat"><small>Earned</small><b>{money(row.earned)}</b></div><div className="finance-vendor-stat"><small>Paid</small><b>{money(row.paid)}</b></div><div className="finance-vendor-stat finance-due"><small>Pending payout</small><b>{money(row.pending)}</b></div><button className="primary" onClick={()=>setSelectedPartner({id:row.partnerId,name:row.partnerName})}>Manage payouts</button></article>)}</div>}
+    </section>
+    {selectedPartner&&<PartnerSettlementPanel partner={selectedPartner} onClose={()=>setSelectedPartner(null)} onSaved={()=>void load()}/>}
     {selectedVendor&&<VendorSettlementPanel vendor={selectedVendor} onClose={()=>setSelectedVendor(null)} onSaved={()=>void load()}/>}
   </WorkspacePage>;
 }
@@ -1623,6 +1644,30 @@ function VendorSettlementPanel({vendor,onClose,onSaved}:{vendor:{id:string;name:
       <section className="finance-section"><div className="finance-section-heading"><div><small>AUDIT HISTORY</small><h3>Payments recorded by Admin</h3><p>Each entry shows the amount, period, payment method, reference, and affected orders.</p></div></div>
       {!data.payouts.length?<p className="finance-empty">No vendor payments have been recorded yet.</p>:<div className="finance-payment-history">{data.payouts.map((payout)=><article key={payout.id}><span className="finance-history-icon">₹</span><div className="finance-history-main"><b>{money(payout.payoutAmount)} paid</b><small>{payout.frequency.replaceAll("_"," ")} · {new Date(payout.paidAt).toLocaleString("en-IN")} · {payout.orderAllocations.length} order{payout.orderAllocations.length===1?"":"s"}</small>{payout.paymentReference&&<small>Reference: {payout.paymentReference}</small>}{payout.notes&&<small>Note: {payout.notes}</small>}</div><span className="finance-method">{payout.paymentMethod.replaceAll("_"," ")}</span></article>)}</div>}
       </section>
+    </>}
+  </section>;
+}
+
+function PartnerSettlementPanel({partner,onClose,onSaved}:{partner:{id:string;name:string};onClose:()=>void;onSaved:()=>void}){
+  const [data,setData]=useState<AdminPartnerSettlementDetail|null>(null);const [frequency,setFrequency]=useState<FinanceSettlementFrequency>("WEEKLY");const [periodKey,setPeriodKey]=useState("");const [selected,setSelected]=useState<string[]>([]);const [amount,setAmount]=useState("");const [paymentMethod,setPaymentMethod]=useState("BANK_TRANSFER");const [paymentReference,setPaymentReference]=useState("");const [notes,setNotes]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+  const load=useCallback(async()=>{try{const result=await adminApi<AdminPartnerSettlementDetail>(`/finance/partner-settlements/${partner.id}`);setData(result);setFrequency(result.partner.settlementFrequency);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load partner settlements.");}},[partner.id]);
+  useEffect(()=>{void load();},[load]);
+  const pendingRows=data?.orders.filter((row)=>row.pending>0)??[];
+  const keyFor=(row:AdminPartnerSettlementOrder)=>financeSettlementPeriodKey(row.deliveredAt,frequency,row.orderNumber);
+  const periods=[...new Set(pendingRows.map(keyFor))].sort().reverse();
+  const selectedRows=pendingRows.filter((row)=>keyFor(row)===periodKey&&selected.includes(`${row.source}:${row.orderId}`));
+  const due=selectedRows.reduce((sum,row)=>sum+row.pending,0);
+  const selectPeriod=(key:string)=>{setPeriodKey(key);setSelected([]);setAmount("");};
+  const save=async()=>{if(!selectedRows.length)return;setBusy(true);setError("");try{await adminApi("/finance/partner-settlements",{method:"POST",body:JSON.stringify({partnerId:partner.id,frequency,allocations:selectedRows.map((row)=>({source:row.source,orderId:row.orderId})),amount:amount===""?due:Number(amount),paymentMethod,paymentReference,notes})});setSelected([]);setAmount("");await load();onSaved();}catch(e){setError(e instanceof Error?e.message:"Could not record this partner payment.");}finally{setBusy(false);}};
+  return <section className="finance-payment-box"><div className="finance-section-heading"><div><small>PARTNER SETTLEMENT ACCOUNT</small><h2>{partner.name}</h2><p>Partner share: {data?.partner.deliveryPayoutPercent??"—"}% of delivery fees · {data?.partner.settlementFrequency.replaceAll("_"," ")??"—"} settlement schedule.</p></div><button className="secondary" onClick={onClose}>Close</button></div>
+    {error&&<p className="auth-error">{error}</p>}{!data?<Empty title="Loading partner account…" copy="Fetching completed deliveries and payment records."/>:<>
+      <Kpis items={[[money(data.totals.deliveryFees),"Delivery fees","Customer delivery charges"],[money(data.totals.earned),"Partner earnings","Configured share of delivery fees"],[money(data.totals.paid),"Payments recorded","Admin payout entries"],[money(data.totals.pending),"Pending balance","Still payable to this partner"]]}/>
+      <div className="auth-form inline-form finance-payment-form"><label>Settlement type<select value={frequency} onChange={(e)=>{setFrequency(e.target.value as FinanceSettlementFrequency);setPeriodKey("");setSelected([]);setAmount("");}}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label><label>{frequency==="PER_ORDER"?"Delivery":frequency==="DAILY"?"Business day (IST)":"Business week (IST)"}<select value={periodKey} onChange={(e)=>selectPeriod(e.target.value)}><option value="">Choose pending delivery period</option>{periods.map((key)=><option key={key} value={key}>{key}</option>)}</select></label>
+        <label>Amount paid (₹)<input type="number" min="0.01" max={due} step="0.01" value={amount} onChange={(e)=>setAmount(e.target.value)}/><small>Maximum due for selected deliveries: {money(due)}</small></label><label>Payment method<select value={paymentMethod} onChange={(e)=>setPaymentMethod(e.target.value)}><option value="BANK_TRANSFER">Bank transfer</option><option value="UPI">UPI</option><option value="CASH">Cash</option><option value="OTHER">Other</option></select></label><label>Transaction reference<input value={paymentReference} onChange={(e)=>setPaymentReference(e.target.value)} placeholder="UTR / UPI reference (optional)"/></label><label>Admin note<input value={notes} onChange={(e)=>setNotes(e.target.value)} placeholder="Optional payment note"/></label>
+        {periodKey&&<div className="finance-table-wrap"><table className="finance-table"><thead><tr><th>Select</th><th>Delivery</th><th>Date</th><th>Fee</th><th>Share</th><th>Earned</th><th>Paid</th><th>Pending</th></tr></thead><tbody>{pendingRows.filter((row)=>keyFor(row)===periodKey).map((row)=>{const id=`${row.source}:${row.orderId}`;return <tr key={id}><td><input aria-label={`Select ${row.orderNumber}`} type="checkbox" checked={selected.includes(id)} onChange={(e)=>setSelected((current)=>e.target.checked?[...current,id]:current.filter((value)=>value!==id))}/></td><td><b>{row.orderNumber}</b><small>{row.source}</small></td><td>{new Date(row.deliveredAt).toLocaleDateString("en-IN")}</td><td>{money(row.deliveryFee)}</td><td>{row.payoutPercent}%</td><td>{money(row.payable)}</td><td>{money(row.paid)}</td><td className="finance-pending-value">{money(row.pending)}</td></tr>;})}</tbody></table></div>}
+        <div className="finance-payment-confirm"><span><small>Pending after this entry</small><b>{money(Math.max(0,due-(Number(amount)||0)))}</b></span><button className="primary" disabled={busy||!selectedRows.length||Number(amount)<=0||Number(amount)>due} onClick={()=>void save()}>{busy?"Recording payment…":"Save partner payment"}</button></div><p className="finance-payment-note">Record this after completing the transfer outside Goocart. Saving updates the partner’s outstanding delivery balance; it does not transfer money.</p>
+      </div>
+      <section className="finance-section"><div className="finance-section-heading"><div><small>PAYMENT HISTORY</small><h3>Admin payments recorded</h3></div></div>{!data.payouts.length?<p className="finance-empty">No partner payments recorded yet.</p>:<div className="finance-payment-history">{data.payouts.map((payout)=><article key={payout.id}><span className="finance-history-icon">₹</span><div className="finance-history-main"><b>{money(payout.amount)} paid</b><small>{payout.frequency.replaceAll("_"," ")} · {new Date(payout.paidAt).toLocaleString("en-IN")} · {payout.deliveries} deliveries</small>{payout.paymentReference&&<small>Reference: {payout.paymentReference}</small>}{payout.notes&&<small>{payout.notes}</small>}</div><span className="finance-method">{payout.paymentMethod.replaceAll("_"," ")}</span></article>)}</div>}</section>
     </>}
   </section>;
 }
@@ -2012,17 +2057,20 @@ function PricingSettingsPanel(){
   if(!form)return <div className="inline-form"><p className="muted-note">{error||"Loading pricing settings…"}</p></div>;
 
   return <form className="auth-form inline-form discount-panel pricing-settings-panel" onSubmit={(e)=>void save(e)}>
-    <div className="discount-panel-heading"><span className="discount-icon">₹</span><div><h4>Platform fees & tax</h4><p>Set the charges and commission used when new orders are placed. Vendor commission is calculated from item value before discounts.</p></div></div>
+    <div className="discount-panel-heading"><span className="discount-icon">₹</span><div><h4>Delivery pricing, fees & tax</h4><p>Set the customer delivery charge by distance and the default partner share. New orders save a snapshot of these values.</p></div></div>
     <div className="permission-grid pricing-fields" style={{gridTemplateColumns:"repeat(auto-fill,minmax(180px,1fr))"}}>
-      <label>Delivery fee (₹)<input type="number" min={0} step="1" value={form.deliveryFee} onChange={(e)=>setForm({...form,deliveryFee:Number(e.target.value)})}/></label>
+      <label>Included delivery distance (km)<input type="number" min={0} step="0.1" value={form.deliveryBaseKm} onChange={(e)=>setForm({...form,deliveryBaseKm:Number(e.target.value)})}/></label>
+      <label>Fee for included distance (₹)<input type="number" min={0} step="1" value={form.deliveryBaseFee} onChange={(e)=>setForm({...form,deliveryBaseFee:Number(e.target.value)})}/></label>
+      <label>Each additional km (₹)<input type="number" min={0} step="0.1" value={form.deliveryAdditionalPerKm} onChange={(e)=>setForm({...form,deliveryAdditionalPerKm:Number(e.target.value)})}/></label>
       <label>Platform fee (₹)<input type="number" min={0} step="1" value={form.platformFee} onChange={(e)=>setForm({...form,platformFee:Number(e.target.value)})}/></label>
       <label>Tax rate (%)<input type="number" min={0} max={100} step="0.1" value={form.taxRatePercent} onChange={(e)=>setForm({...form,taxRatePercent:Number(e.target.value)})}/></label>
       <label>Restaurant discount threshold (₹)<input type="number" min={0} step="1" value={form.restaurantDiscountThreshold} onChange={(e)=>setForm({...form,restaurantDiscountThreshold:Number(e.target.value)})}/></label>
       <label>Restaurant discount amount (₹)<input type="number" min={0} step="1" value={form.restaurantDiscountAmount} onChange={(e)=>setForm({...form,restaurantDiscountAmount:Number(e.target.value)})}/></label>
       <label>Vendor commission (%)<input type="number" min={0} max={100} step="0.1" value={form.vendorCommissionPercent} onChange={(e)=>setForm({...form,vendorCommissionPercent:Number(e.target.value)})}/></label>
-      <label>Partner payout per food delivery (₹)<input type="number" min={0} step="1" value={form.deliveryPartnerPayout} onChange={(e)=>setForm({...form,deliveryPartnerPayout:Number(e.target.value)})}/></label>
+      <label>Default partner share (%)<input type="number" min={0} max={100} step="0.1" value={form.defaultDeliveryPayoutPercent} onChange={(e)=>setForm({...form,defaultDeliveryPayoutPercent:Number(e.target.value)})}/></label>
     </div>
-    <p className="muted-note">Orders above the threshold automatically get the discount amount taken off — this is separate from coupon codes below.</p>
+    <p className="muted-note">Example: 3 km costs ₹30; each km beyond that adds ₹8. Change these values here. A partner can have an individual share override in Delivery Partners.</p>
+    <p className="muted-note">Orders above the restaurant discount threshold get the discount amount taken off — separate from coupon codes below.</p>
     {error&&<p className="auth-error">{error}</p>}
     {saved&&<p className="muted-note" style={{color:"#247340"}}>Saved — every new order uses these values immediately.</p>}
     <button className="primary" disabled={busy || JSON.stringify(form)===JSON.stringify(pricing)}>{busy?"Saving…":"Save pricing"}</button>
