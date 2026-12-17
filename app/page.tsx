@@ -1737,7 +1737,7 @@ function AdminDiscounts(){
 
 type AdminComboOfferItem = { productId:string; price:number; quantity:number; unit?:string; variantKey?:string; name?:string; stock?:number; imageUrl?:string|null };
 type AdminComboOffer = { id:string; service:string; title:string; subtitle:string; imageUrl:string|null; comboPrice:number; maxItems:number; items:AdminComboOfferItem[]; active:boolean; sortOrder:number; endsAt:string|null; offerOpen?:boolean };
-type AdminProductOption = { id:string; name:string; price:number; stock:number; unit:string|null; imageUrl?:string|null; image_url?:string|null };
+type AdminComboProductOption = { id:string; name:string; price:number; stock:number; unit:string|null; imageUrl?:string|null; image_url?:string|null };
 
 function AdminComboOffers(){
   return <WorkspacePage eyebrow="VEGETABLES" title="Combo Offers" copy="Build Pick-N vegetable combos. Customers choose exactly N items from your pool and pay the fixed combo price.">
@@ -1747,7 +1747,7 @@ function AdminComboOffers(){
 
 function ComboOffersPanel(){
   const [offers,setOffers]=useState<AdminComboOffer[]|null>(null);
-  const [products,setProducts]=useState<AdminProductOption[]>([]);
+  const [products,setProducts]=useState<AdminComboProductOption[]>([]);
   const [showCreate,setShowCreate]=useState(false);
   const [editingId,setEditingId]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
@@ -1757,7 +1757,7 @@ function ComboOffersPanel(){
     try{
       const [offersRes, productsRes]=await Promise.all([
         adminApi<{offers:AdminComboOffer[]}>("/combo-offers?service=Vegetables"),
-        adminApi<{products:AdminProductOption[]}>("/products?service=Vegetables"),
+        adminApi<{products:AdminComboProductOption[]}>("/products?service=Vegetables"),
       ]);
       setOffers(offersRes.offers);
       setProducts((productsRes.products??[]).map((p:any)=>({
@@ -1817,7 +1817,7 @@ function ComboOffersPanel(){
   </div>;
 }
 
-function ComboOfferForm({offer,products,onDone}:{offer?:AdminComboOffer;products:AdminProductOption[];onDone:()=>void}){
+function ComboOfferForm({offer,products,onDone}:{offer?:AdminComboOffer;products:AdminComboProductOption[];onDone:()=>void}){
   const [form,setForm]=useState({
     title:offer?.title??"Combo Offer",
     subtitle:offer?.subtitle??"",
@@ -1837,7 +1837,7 @@ function ComboOfferForm({offer,products,onDone}:{offer?:AdminComboOffer;products
   const [error,setError]=useState("");
   const selectedIds=new Set(form.items.map((item)=>item.productId));
 
-  const toggleProduct=(product:AdminProductOption)=>{
+  const toggleProduct=(product:AdminComboProductOption)=>{
     setForm((current)=>{
       if(current.items.some((item)=>item.productId===product.id)){
         return {...current,items:current.items.filter((item)=>item.productId!==product.id)};
