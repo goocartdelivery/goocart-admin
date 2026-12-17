@@ -1534,12 +1534,13 @@ type BannerServiceKey = "FOOD"|"GROCERY"|"VEGETABLES"|"MART"|"MEDICINE"|"BIKE_TA
 type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FREE_DELIVERY"|"BUY_X_GET_Y"|"FOOD_GIFT_TIERS";
 type AdminFoodGift = {restaurantId:string;foodItemId:string;variantKey:string|null};
 type AdminFoodGiftTier = {minimumOrder:number;bottleSizeMl:250|500|1000;gifts:AdminFoodGift[]};
+type AdminBannerOfferItem = {productId:string;price:number;quantity:number;unit:string};
 const DEFAULT_FOOD_GIFT_TIERS:AdminFoodGiftTier[] = [
   {minimumOrder:399,bottleSizeMl:250,gifts:[]},
   {minimumOrder:699,bottleSizeMl:500,gifts:[]},
   {minimumOrder:999,bottleSizeMl:1000,gifts:[]},
 ];
-type AdminBanner = { id:string; service:BannerServiceKey; imageUrl:string; title:string; subtitle:string; linkType:"NONE"|"RESTAURANT"|"SERVICE"|"PRODUCTS"; linkTargetId:string|null; productIds?:string[]; giftRestaurantIds?:string[]; dealType?:BannerDealType; giftTiers?:AdminFoodGiftTier[]; dealValue?:number; buyQty?:number; getQty?:number; dealLabel?:string; maxCustomers?:number; claimsCount?:number; remainingCustomers?:number|null; endsAt?:string|null; offerOpen?:boolean; active:boolean; sortOrder:number };
+type AdminBanner = { id:string; service:BannerServiceKey; imageUrl:string; title:string; subtitle:string; linkType:"NONE"|"RESTAURANT"|"SERVICE"|"PRODUCTS"; linkTargetId:string|null; productIds?:string[]; offerItems?:AdminBannerOfferItem[]; giftRestaurantIds?:string[]; dealType?:BannerDealType; giftTiers?:AdminFoodGiftTier[]; dealValue?:number; buyQty?:number; getQty?:number; dealLabel?:string; maxCustomers?:number; claimsCount?:number; remainingCustomers?:number|null; endsAt?:string|null; offerOpen?:boolean; active:boolean; sortOrder:number };
 const BANNER_DEAL_PRESETS:{value:string;label:string;dealType:BannerDealType;dealValue?:number;buyQty?:number;getQty?:number}[] = [
   {value:"NONE",label:"No extra discount (items only)",dealType:"NONE"},
   {value:"FREE_DELIVERY",label:"Free delivery",dealType:"FREE_DELIVERY"},
@@ -2030,8 +2031,12 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     linkType:banner?.linkType??("PRODUCTS" as AdminBanner["linkType"]),
     linkTargetId:banner?.linkTargetId??"",
     productIds:(banner?.productIds??[]) as string[],
+    offerItems:(banner?.productIds??[]).map((productId)=>{
+      const saved=banner?.offerItems?.find((item)=>item.productId===productId);
+      return {productId,price:saved?String(saved.price):"",quantity:saved?String(saved.quantity):"1",unit:saved?.unit??""};
+    }),
     dealPreset:bannerDealPresetValue(banner),
-    dealType:(banner?.dealType??"PERCENT_OFF") as BannerDealType,
+    dealType:(banner?.dealType??"NONE") as BannerDealType,
     giftTiers:initialGiftTiers,
     giftRestaurantIds:initialGiftRestaurantIds,
     dealValue:String(banner?.dealValue??10),
@@ -2079,10 +2084,22 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     return()=>{cancelled=true;};
   },[form.dealType]);
 
-  const toggleProduct=(id:string)=>setForm((current)=>({
+  const toggleProduct=(id:string)=>setForm((current)=>{
+    const removing=current.productIds.includes(id);
+    return {
+      ...current,
+      productIds:removing?current.productIds.filter((x)=>x!==id):[...current.productIds,id],
+      offerItems:removing?current.offerItems.filter((item)=>item.productId!==id):[...current.offerItems,{productId:id,price:"",quantity:"1",unit:""}],
+    };
+  });
+
+  const updateOfferItem=(productId:string,patch:Partial<{price:string;quantity:string;unit:string}>)=>setForm((current)=>({
     ...current,
-    productIds:current.productIds.includes(id)?current.productIds.filter((x)=>x!==id):[...current.productIds,id],
+    offerItems:current.offerItems.map((item)=>item.productId===productId?{...item,...patch}:item),
   }));
+
+  const hasCustomVegetablePrices=form.service==="VEGETABLES"&&form.linkType==="PRODUCTS";
+  const offerItemsValid=!hasCustomVegetablePrices||(form.offerItems.length===form.productIds.length&&form.offerItems.every((item)=>form.productIds.includes(item.productId)&&item.price.trim()!==""&&Number.isFinite(Number(item.price))&&Number(item.price)>=0&&item.quantity.trim()!==""&&Number.isFinite(Number(item.quantity))&&Number(item.quantity)>0&&item.unit.trim()!==""));
 
   const applyDealPreset=(presetValue:string)=>{
     const preset=BANNER_DEAL_PRESETS.find((p)=>p.value===presetValue)??BANNER_DEAL_PRESETS[0];
@@ -2104,6 +2121,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
   const canSubmit=Boolean(
     form.imageUrl.startsWith("http") &&
     giftConfigValid &&
+    offerItemsValid &&
     (form.linkType!=="PRODUCTS" || (BANNER_OFFER_SERVICES.includes(form.service) && form.productIds.length>0)) &&
     (form.linkType!=="RESTAURANT" || form.linkTargetId.trim()) &&
     (form.linkType!=="SERVICE" || form.linkTargetId.trim()) &&
@@ -2123,6 +2141,10 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       setError(form.service==="FOOD"?"Select at least one food item below.":"Select at least one product below.");
       return;
     }
+    if(hasCustomVegetablePrices&&!offerItemsValid){
+      setError("Set a separate offer price and quantity for every selected vegetable.");
+      return;
+    }
     if(form.linkType==="PRODUCTS"&&form.dealType==="PERCENT_OFF"&&(!(Number(form.dealValue)>0)||Number(form.dealValue)>100)){
       setError("Enter a percent off between 1 and 100.");
       return;
@@ -2140,6 +2162,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
       linkType:form.linkType,
       linkTargetId:form.linkType==="NONE"||form.linkType==="PRODUCTS"?null:form.linkTargetId.trim()||null,
       productIds:form.linkType==="PRODUCTS"?form.productIds:[],
+      offerItems:hasCustomVegetablePrices?form.offerItems.map((item)=>({productId:item.productId,price:Number(item.price),quantity:Number(item.quantity),unit:item.unit.trim()})):[],
       dealType:form.dealType==="FOOD_GIFT_TIERS"?form.dealType:form.linkType==="PRODUCTS"?form.dealType:"NONE",
       giftTiers:form.dealType==="FOOD_GIFT_TIERS"?form.giftTiers.map(({minimumOrder,bottleSizeMl})=>({minimumOrder,bottleSizeMl,gifts:[]})):[],
       giftRestaurantIds:form.dealType==="FOOD_GIFT_TIERS"?form.giftRestaurantIds:[],
@@ -2158,14 +2181,14 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
   };
   return <form className="auth-form inline-form banner-form" onSubmit={(e)=>void submit(e)}>
     <label>Automatic free drink offer
-      <select value={form.dealType==="FOOD_GIFT_TIERS"?"ON":"OFF"} onChange={(e)=>setForm((current)=>e.target.value==="ON"?{...current,service:"FOOD",linkType:"NONE",linkTargetId:"",productIds:[],dealType:"FOOD_GIFT_TIERS",giftTiers:current.giftTiers.length===3?current.giftTiers:DEFAULT_FOOD_GIFT_TIERS}:{...current,dealType:"NONE",giftTiers:current.giftTiers})}>
+      <select value={form.dealType==="FOOD_GIFT_TIERS"?"ON":"OFF"} onChange={(e)=>setForm((current)=>e.target.value==="ON"?{...current,service:"FOOD",linkType:"NONE",linkTargetId:"",productIds:[],offerItems:[],dealType:"FOOD_GIFT_TIERS",giftTiers:current.giftTiers.length===3?current.giftTiers:DEFAULT_FOOD_GIFT_TIERS}:{...current,dealType:"NONE",giftTiers:current.giftTiers})}>
         <option value="OFF">No automatic drink offer</option>
         <option value="ON">Free drink by food order total</option>
       </select>
     </label>
     {form.dealType==="FOOD_GIFT_TIERS"&&<p className="muted-note">All menu items at the restaurants you select below qualify. The threshold uses the food subtotal; the selected tier is added to the order as a free drink for the restaurant to fulfill.</p>}
     <label>Service category
-      <select value={form.service} disabled={form.dealType==="FOOD_GIFT_TIERS"} onChange={(e)=>setForm({...form,service:e.target.value as BannerServiceKey,productIds:[]})}>
+      <select value={form.service} disabled={form.dealType==="FOOD_GIFT_TIERS"} onChange={(e)=>setForm({...form,service:e.target.value as BannerServiceKey,productIds:[],offerItems:[]})}>
         {BANNER_SERVICE_OPTIONS.map((o)=><option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>
@@ -2174,7 +2197,7 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
     <label>Subtitle (optional)<input value={form.subtitle} onChange={(e)=>setForm({...form,subtitle:e.target.value})} placeholder="e.g. First 20 customers only"/></label>
     <label>Display order<input type="number" value={form.sortOrder} onChange={(e)=>setForm({...form,sortOrder:e.target.value})} placeholder="0"/></label>
     <label>Tapping this banner opens
-      <select value={form.linkType} disabled={form.dealType==="FOOD_GIFT_TIERS"} onChange={(e)=>setForm({...form,linkType:e.target.value as AdminBanner["linkType"],linkTargetId:"",productIds:[]})}>
+      <select value={form.linkType} disabled={form.dealType==="FOOD_GIFT_TIERS"} onChange={(e)=>setForm({...form,linkType:e.target.value as AdminBanner["linkType"],linkTargetId:"",productIds:[],offerItems:[]})}>
         <option value="PRODUCTS">Offered products (recommended)</option>
         <option value="NONE">Nothing (display only)</option>
         <option value="RESTAURANT">A restaurant</option>
@@ -2246,6 +2269,36 @@ function BannerForm({banner,defaultService,onDone}:{banner?:AdminBanner;defaultS
                 <input type="checkbox" checked={form.productIds.includes(p.id)} onChange={()=>toggleProduct(p.id)}/>
                 {p.name} <small>{p.restaurantName} · ₹{p.price}{p.veg?" · Veg":""}</small>
               </label>)}
+          </fieldset>
+          :hasCustomVegetablePrices?<fieldset className="target-picker combo-vegetable-picker">
+            <legend>Choose vegetables ({form.productIds.length} selected)</legend>
+            <p className="muted-note">Choose each vegetable by its saved photo and name. Set this banner’s price and quantity separately below; catalog prices are not used.</p>
+            {catalog===null?<small>Loading vegetables…</small>:!catalog.length?<small>No vegetables found — add them under Catalog first.</small>:
+              <div className="combo-vegetable-grid">
+                {catalog.map((p)=>{
+                  const selected=form.productIds.includes(p.id);
+                  return <label key={p.id} className={`combo-vegetable-choice${selected?" selected":""}`}>
+                    <input type="checkbox" checked={selected} onChange={()=>toggleProduct(p.id)}/>
+                    <DatabaseImage value={p.imageUrl} alt={p.name} className="combo-vegetable-photo"/>
+                    <span title={p.name}>{p.name}</span>
+                  </label>;
+                })}
+              </div>}
+            {form.productIds.length>0&&<div className="combo-selected-items">
+              <h5>Set banner price and quantity for each selected vegetable</h5>
+              <p className="muted-note">These are the offer values customers will see. Each selected vegetable needs its own price and quantity.</p>
+              {form.offerItems.map((item)=>{
+                const product=catalog?.find((row)=>row.id===item.productId);
+                return <div key={item.productId} className="combo-selected-item">
+                  <DatabaseImage value={product?.imageUrl} alt={product?.name??"Vegetable"} className="combo-selected-photo"/>
+                  <b className="combo-selected-name">{product?.name??"Selected vegetable"}</b>
+                  <label className="combo-price-field">Offer price (₹)<input required type="number" min="0" step="0.01" value={item.price} onChange={(e)=>updateOfferItem(item.productId,{price:e.target.value})}/></label>
+                  <label className="combo-quantity-field">Pack quantity<input required type="number" min="0.001" step="0.001" value={item.quantity} onChange={(e)=>updateOfferItem(item.productId,{quantity:e.target.value})} placeholder="0.5"/></label>
+                  <label className="combo-unit-field">Unit<input required value={item.unit} onChange={(e)=>updateOfferItem(item.productId,{unit:e.target.value})} placeholder="kg, g, bunch"/></label>
+                  <button className="secondary" type="button" onClick={()=>toggleProduct(item.productId)}>Remove</button>
+                </div>;
+              })}
+            </div>}
           </fieldset>
           :<fieldset className="target-picker">
             <legend>Offered products ({form.productIds.length} selected)</legend>
