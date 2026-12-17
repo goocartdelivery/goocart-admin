@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { FranchiseConsole } from "./tenant-admin";
+import { CouponsStudio } from "./coupons-studio";
 
 type Service = "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel";
 type Product = { id:string; service:Service; vendor:string; name:string; description:string; image_url:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescription_required?:boolean; stock:number; rating:number; eta:string };
@@ -15,7 +16,7 @@ type ApiResult = { success:boolean; data?:Snapshot; error?:{code?:string;message
 type ErrorState = { code:string; message:string };
 type SnapshotQuery = { ordersPage?:number; productsPage?:number };
 
-const adminNav:string[] = ["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Telecallers","Customers","Catalog","Banners","Discounts & Pricing","Automation","Finance","Support","Reports","Settings"];
+const adminNav:string[] = ["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Telecallers","Customers","Catalog","Combo Offers","Banners","Coupons","Discounts & Pricing","Automation","Finance","Support","Reports","Settings"];
 const telecallerNav:string[] = ["Orders","Live Orders"];
 const commerce:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat"];
 const allServices:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat","Bike Taxi","Parcel"];
@@ -209,9 +210,9 @@ function Pager({meta,onPage,busy}:{meta?:PageMeta;onPage:(page:number)=>void;bus
     <button className="secondary" disabled={busy||!meta.hasMore} onClick={()=>onPage(meta.page+1)}>Next</button>
   </div>;
 }
-function Admin({state,act,busy,setOrdersPage,reload}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void;reload:()=>void}){const [page,setPage]=useState("Dashboard");const orders=state.orders;const ordersMeta=state.pagination?.orders;const gmv=orders.reduce((s,x)=>s+x.total,0);const active=orders.filter((x)=>!terminalStatuses.includes(x.status));const rides=orders.filter((x)=>x.service==="Bike Taxi");const parcels=orders.filter((x)=>x.service==="Parcel");const orderCount=ordersMeta?.total??orders.length;const role=state.actor.role;const tenantNav=role==="SUPER_ADMIN"?["Franchises","Franchise Applications","Subscription Plans","Platform Configuration"]:role==="FRANCHISE_ADMIN"?["Franchise Branches","Tenant Settings"]:role==="BRANCH_ADMIN"?["Franchise Branches"]:[];const scopedNav=role==="SUPER_ADMIN"?adminNav:role==="FRANCHISE_ADMIN"?adminNav.filter((x)=>! ["Telecallers","Settings"].includes(x)):role==="BRANCH_ADMIN"?["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Customers","Catalog","Support","Reports"]:adminNav;const nav=[...scopedNav,...tenantNav];return <Shell page={page} setPage={setPage} state={state} nav={nav}>{page==="Dashboard"&&<><div className="overview"><span><small>Command center</small><h2>Operations at a glance.</h2></span><b>LIVE DATA</b></div><Kpis items={[[money(gmv),"Page GMV","This page"],[String(orderCount),"Total orders & jobs","All pages"],[String(active.length),"Active on page","Now"],[String(state.services.filter((x)=>x.enabled).length),"Enabled services","of 7"]]}/>
+function Admin({state,act,busy,setOrdersPage,reload}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void;reload:()=>void}){const [page,setPage]=useState("Dashboard");const orders=state.orders;const ordersMeta=state.pagination?.orders;const gmv=orders.reduce((s,x)=>s+x.total,0);const active=orders.filter((x)=>!terminalStatuses.includes(x.status));const rides=orders.filter((x)=>x.service==="Bike Taxi");const parcels=orders.filter((x)=>x.service==="Parcel");const orderCount=ordersMeta?.total??orders.length;const role=state.actor.role;const tenantNav=role==="SUPER_ADMIN"?["Franchises","Franchise Applications","Subscription Plans","Platform Configuration"]:role==="FRANCHISE_ADMIN"?["Franchise Branches","Tenant Settings"]:role==="BRANCH_ADMIN"?["Franchise Branches"]:[];const scopedNav=role==="SUPER_ADMIN"?adminNav:role==="FRANCHISE_ADMIN"?adminNav.filter((x)=>! ["Telecallers","Settings"].includes(x)):role==="BRANCH_ADMIN"?["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Customers","Catalog","Combo Offers","Support","Reports"]:adminNav;const nav=[...scopedNav,...tenantNav];return <Shell page={page} setPage={setPage} state={state} nav={nav}>{page==="Dashboard"&&<><div className="overview"><span><small>Command center</small><h2>Operations at a glance.</h2></span><b>LIVE DATA</b></div><Kpis items={[[money(gmv),"Page GMV","This page"],[String(orderCount),"Total orders & jobs","All pages"],[String(active.length),"Active on page","Now"],[String(state.services.filter((x)=>x.enabled).length),"Enabled services","of 7"]]}/>
 <section className="panel"><div><span><h2>Live operations</h2><small>Customer, vendor and partner activity</small></span></div><OrdersTable orders={active.slice(0,7)} act={act} busy={busy}/></section></>}{page==="Live Orders"&&<AdminLiveOrders/>}{page==="Orders"&&<AdminOrdersPage orders={orders} ordersMeta={ordersMeta} act={act} busy={busy} setOrdersPage={setOrdersPage}/>}
-{page==="Live Operations"&&<WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Operations" copy="Monitor status and intervene when necessary."><OrdersTable orders={active} act={act} busy={busy}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Rides"&&<WorkspacePage eyebrow="RIDE ENGINE" title="Bike taxi" copy="Ride requests, driver assignments and completions."><ServiceOrdersTable orders={rides} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Parcels"&&<WorkspacePage eyebrow="PARCEL ENGINE" title="Parcel operations" copy="Pickup, transit and delivery verification."><ServiceOrdersTable orders={parcels} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Catalog"&&<AdminCatalog act={act} busy={busy}/>} {page==="Banners"&&<AdminBanners/>} {page==="Discounts & Pricing"&&<AdminDiscounts/>} {page==="Automation"&&<AdminAutomation/>} {page==="Settings"&&<AdminSettings state={state} act={act}/>} {page==="Finance"&&<AdminFinance/>} {page==="Vendors"&&<AdminVendors/>} {page==="Delivery Partners"&&<AdminPartners/>} {page==="Telecallers"&&<AdminTelecallers/>} {page==="Customers"&&<AdminCustomers/>} {page==="Support"&&<AdminSupport/>} {page==="Reports"&&<StatsPage title="Performance reports" stats={allServices.map((x)=>{const rows=orders.filter((o)=>o.service===x);return [x,`${rows.length} orders • ${money(rows.reduce((s,o)=>s+o.total,0))}`];})}/>} {tenantNav.includes(page)&&<FranchiseConsole mode={page} role={role}/>}</Shell>}
+{page==="Live Operations"&&<WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Operations" copy="Monitor status and intervene when necessary."><OrdersTable orders={active} act={act} busy={busy}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Rides"&&<WorkspacePage eyebrow="RIDE ENGINE" title="Bike taxi" copy="Ride requests, driver assignments and completions."><ServiceOrdersTable orders={rides} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Parcels"&&<WorkspacePage eyebrow="PARCEL ENGINE" title="Parcel operations" copy="Pickup, transit and delivery verification."><ServiceOrdersTable orders={parcels} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Catalog"&&<AdminCatalog act={act} busy={busy}/>} {page==="Combo Offers"&&<AdminComboOffers/>} {page==="Banners"&&<AdminBanners/>} {page==="Coupons"&&<AdminCouponsPage/>} {page==="Discounts & Pricing"&&<AdminDiscounts/>} {page==="Automation"&&<AdminAutomation/>} {page==="Settings"&&<AdminSettings state={state} act={act}/>} {page==="Finance"&&<AdminFinance/>} {page==="Vendors"&&<AdminVendors/>} {page==="Delivery Partners"&&<AdminPartners/>} {page==="Telecallers"&&<AdminTelecallers/>} {page==="Customers"&&<AdminCustomers/>} {page==="Support"&&<AdminSupport/>} {page==="Reports"&&<StatsPage title="Performance reports" stats={allServices.map((x)=>{const rows=orders.filter((o)=>o.service===x);return [x,`${rows.length} orders • ${money(rows.reduce((s,o)=>s+o.total,0))}`];})}/>} {tenantNav.includes(page)&&<FranchiseConsole mode={page} role={role}/>}</Shell>}
 
 function ForcePasswordChange({onDone}:{onDone:()=>void}){
   const [currentPassword,setCurrentPassword]=useState("");
@@ -1720,14 +1721,211 @@ function AdminSupport(){
   </WorkspacePage>;
 }
 
+function AdminCouponsPage(){
+  return <div className="coupons-page-shell"><CouponsStudio/></div>;
+}
+
 function AdminDiscounts(){
-  return <WorkspacePage eyebrow="MONEY & PROMOTIONS" title="Discounts & Pricing" copy="Set platform pricing and create offers for all restaurants, selected restaurants, or selected food items.">
+  return <WorkspacePage eyebrow="MONEY & PROMOTIONS" title="Discounts & Pricing" copy="Platform fees, ride pricing, and restaurant spend thresholds. Create category coupons from the Coupons page.">
     <div className="discounts-screen">
       <PricingSettingsPanel/>
       <ServicePricingPanel/>
-      <CouponsPanel/>
+      <div className="discount-panel"><div className="discount-panel-heading"><span className="discount-icon">%</span><div><h4>Coupon codes</h4><p>Manage category-based coupons (amount off and free items) from the Coupons nav item.</p></div></div></div>
     </div>
   </WorkspacePage>;
+}
+
+type AdminComboOfferItem = { productId:string; price:number; quantity:number; unit?:string; variantKey?:string; name?:string; stock?:number; imageUrl?:string|null };
+type AdminComboOffer = { id:string; service:string; title:string; subtitle:string; imageUrl:string|null; comboPrice:number; maxItems:number; items:AdminComboOfferItem[]; active:boolean; sortOrder:number; endsAt:string|null; offerOpen?:boolean };
+type AdminProductOption = { id:string; name:string; price:number; stock:number; unit:string|null; imageUrl?:string|null; image_url?:string|null };
+
+function AdminComboOffers(){
+  return <WorkspacePage eyebrow="VEGETABLES" title="Combo Offers" copy="Build Pick-N vegetable combos. Customers choose exactly N items from your pool and pay the fixed combo price.">
+    <div className="banners-screen"><ComboOffersPanel/></div>
+  </WorkspacePage>;
+}
+
+function ComboOffersPanel(){
+  const [offers,setOffers]=useState<AdminComboOffer[]|null>(null);
+  const [products,setProducts]=useState<AdminProductOption[]>([]);
+  const [showCreate,setShowCreate]=useState(false);
+  const [editingId,setEditingId]=useState<string|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+
+  const load=useCallback(async()=>{
+    try{
+      const [offersRes, productsRes]=await Promise.all([
+        adminApi<{offers:AdminComboOffer[]}>("/combo-offers?service=Vegetables"),
+        adminApi<{products:AdminProductOption[]}>("/products?service=Vegetables"),
+      ]);
+      setOffers(offersRes.offers);
+      setProducts((productsRes.products??[]).map((p:any)=>({
+        id:String(p.id),
+        name:p.name,
+        price:Number(p.price??p.basePrice??0),
+        stock:Number(p.stock??0),
+        unit:p.unit??null,
+        imageUrl:p.imageUrl??p.image_url??null,
+      })));
+      setError("");
+    }catch(e){setError(e instanceof Error?e.message:"Could not load combo offers");}
+  },[]);
+
+  useEffect(()=>{const t=setTimeout(()=>void load(),0);return()=>clearTimeout(t);},[load]);
+
+  const toggleActive=async(offer:AdminComboOffer)=>{
+    setBusy(true);
+    try{await adminApi(`/combo-offers/${offer.id}`,{method:"PATCH",body:JSON.stringify({active:!offer.active})});await load();}
+    catch(e){setError(e instanceof Error?e.message:"Could not update combo offer");}
+    finally{setBusy(false);}
+  };
+
+  const remove=async(offer:AdminComboOffer)=>{
+    if(!confirm(`Delete combo "${offer.title}"?`))return;
+    setBusy(true);
+    try{await adminApi(`/combo-offers/${offer.id}`,{method:"DELETE"});await load();}
+    catch(e){setError(e instanceof Error?e.message:"Could not delete combo offer");}
+    finally{setBusy(false);}
+  };
+
+  return <div className="banners-panel">
+    <div className="banner-panel-heading">
+      <div><h4>Vegetable combo offers</h4><p>Select vegetables, set each item price and quantity, set N, and set the fixed combo price customers pay.</p></div>
+      <span className="banner-count">{offers?.length??"…"} {(offers?.length===1)?"offer":"offers"}</span>
+    </div>
+    {error&&<p className="auth-error">{error}</p>}
+    <PrimaryActionButton label={showCreate?"Cancel":"+ Add Combo Offer"} onClick={()=>{setShowCreate(!showCreate);setEditingId(null);}}/>
+    {showCreate&&<ComboOfferForm products={products} onDone={()=>{setShowCreate(false);void load();}}/>}
+    {offers===null?<Empty title="Loading…" copy="Fetching combo offers."/>:!offers.length?<Empty title="No combo offers yet" copy="Create one above — it will appear in the customer Vegetables tab."/>:
+    <div className="directory banner-list">{offers.map((offer)=>editingId===offer.id?
+      <ComboOfferForm key={offer.id} offer={offer} products={products} onDone={()=>{setEditingId(null);void load();}}/>
+      :<article key={offer.id} className="banner-card">
+        <DatabaseImage value={offer.imageUrl||offer.items[0]?.imageUrl} className="vendor-thumb banner-card-image" fallback={(offer.title||"C")[0]}/>
+        <span className="banner-card-copy">
+          <b>{offer.title||"Untitled combo"}</b>
+          <small>Pick {offer.maxItems} of {offer.items.length} · ₹{offer.comboPrice} · {offer.items.map((i)=>i.name||i.productId).slice(0,4).join(", ")}{offer.items.length>4?` +${offer.items.length-4}`:""}</small>
+        </span>
+        <span className={`status status-${offer.active&&offer.offerOpen!==false?"active":"suspended"}`}>● {offer.active?(offer.offerOpen===false?"Closed":"Active"):"Inactive"}</span>
+        <div className="banner-card-actions">
+          <button className="secondary" disabled={busy} onClick={()=>{setEditingId(offer.id);setShowCreate(false);}}>Edit</button>
+          <button className="secondary" disabled={busy} onClick={()=>void toggleActive(offer)}>{offer.active?"Deactivate":"Activate"}</button>
+          <button className="danger" disabled={busy} onClick={()=>void remove(offer)}>Delete</button>
+        </div>
+      </article>)}
+    </div>}
+  </div>;
+}
+
+function ComboOfferForm({offer,products,onDone}:{offer?:AdminComboOffer;products:AdminProductOption[];onDone:()=>void}){
+  const [form,setForm]=useState({
+    title:offer?.title??"Combo Offer",
+    subtitle:offer?.subtitle??"",
+    imageUrl:offer?.imageUrl??"",
+    comboPrice:String(offer?.comboPrice??""),
+    maxItems:String(offer?.maxItems??""),
+    active:offer?.active??true,
+    items:(offer?.items??[]).map((item)=>({
+      productId:item.productId,
+      price:String(item.price),
+      quantity:String(item.quantity??1),
+      unit:item.unit??"",
+      variantKey:item.variantKey??"",
+    })),
+  });
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const selectedIds=new Set(form.items.map((item)=>item.productId));
+
+  const toggleProduct=(product:AdminProductOption)=>{
+    setForm((current)=>{
+      if(current.items.some((item)=>item.productId===product.id)){
+        return {...current,items:current.items.filter((item)=>item.productId!==product.id)};
+      }
+      return {
+        ...current,
+        items:[...current.items,{
+          productId:product.id,
+          price:String(product.price||0),
+          quantity:"1",
+          unit:product.unit??"",
+          variantKey:"",
+        }],
+      };
+    });
+  };
+
+  const updateItem=(productId:string,patch:Partial<{price:string;quantity:string;unit:string}>)=>{
+    setForm((current)=>({
+      ...current,
+      items:current.items.map((item)=>item.productId===productId?{...item,...patch}:item),
+    }));
+  };
+
+  const canSubmit=form.title.trim() && Number(form.comboPrice)>0 && Number(form.maxItems)>=1 && form.items.length>=Number(form.maxItems) && form.items.every((item)=>Number(item.price)>=0 && Number(item.quantity)>=1);
+
+  const submit=async(e:React.FormEvent)=>{
+    e.preventDefault();
+    if(!canSubmit)return;
+    setBusy(true);setError("");
+    try{
+      const payload={
+        title:form.title.trim(),
+        subtitle:form.subtitle.trim(),
+        imageUrl:form.imageUrl.trim()||null,
+        comboPrice:Number(form.comboPrice),
+        maxItems:Math.floor(Number(form.maxItems)),
+        active:form.active,
+        items:form.items.map((item)=>({
+          productId:item.productId,
+          price:Number(item.price),
+          quantity:Math.floor(Number(item.quantity)),
+          unit:item.unit,
+          variantKey:item.variantKey,
+        })),
+      };
+      if(offer) await adminApi(`/combo-offers/${offer.id}`,{method:"PATCH",body:JSON.stringify(payload)});
+      else await adminApi("/combo-offers",{method:"POST",body:JSON.stringify(payload)});
+      onDone();
+    }catch(err){setError(err instanceof Error?err.message:"Could not save combo offer");}
+    finally{setBusy(false);}
+  };
+
+  return <form className="stack-form banner-form" onSubmit={(e)=>void submit(e)}>
+    <h4>{offer?"Edit combo offer":"New combo offer"}</h4>
+    <label>Title<input required value={form.title} onChange={(e)=>setForm({...form,title:e.target.value})} placeholder="Weekend Veg Combo"/></label>
+    <label>Subtitle<input value={form.subtitle} onChange={(e)=>setForm({...form,subtitle:e.target.value})} placeholder="Pick fresh veggies at one fixed price"/></label>
+    <ImageUploadField label="Cover image (optional)" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
+    <div className="row-actions" style={{display:"flex",gap:12,flexWrap:"wrap"}}>
+      <label>Combo price (₹)<input required type="number" min="1" step="1" value={form.comboPrice} onChange={(e)=>setForm({...form,comboPrice:e.target.value})} placeholder="199"/></label>
+      <label>Items customer must pick (N)<input required type="number" min="1" max={Math.max(1,form.items.length||50)} value={form.maxItems} onChange={(e)=>setForm({...form,maxItems:e.target.value})} placeholder="10"/></label>
+      <label className="checkbox-inline" style={{alignSelf:"end"}}><input type="checkbox" checked={form.active} onChange={(e)=>setForm({...form,active:e.target.checked})}/> Active</label>
+    </div>
+    <fieldset className="target-picker">
+      <legend>Vegetables in this combo ({form.items.length} selected)</legend>
+      <p className="muted-note">Select products from the Vegetables catalog. Set each item&apos;s offer price and quantity included when the customer picks it. N must be ≤ selected count.</p>
+      {!products.length?<p className="muted-note">No vegetable products found. Add some in Catalog first.</p>:
+      <div className="directory" style={{maxHeight:320,overflow:"auto"}}>
+        {products.map((product)=>{
+          const selected=selectedIds.has(product.id);
+          const item=form.items.find((row)=>row.productId===product.id);
+          return <div key={product.id} className="row-actions" style={{display:"grid",gridTemplateColumns:"auto 1fr repeat(3,minmax(80px,110px))",gap:8,alignItems:"center",padding:"6px 0",borderBottom:"1px solid #eee"}}>
+            <input type="checkbox" checked={selected} onChange={()=>toggleProduct(product)}/>
+            <span><b>{product.name}</b><small style={{display:"block"}}>Catalog ₹{product.price} · stock {product.stock}{product.unit?` · ${product.unit}`:""}</small></span>
+            <label>Price<input type="number" min="0" step="0.01" disabled={!selected} value={item?.price??""} onChange={(e)=>updateItem(product.id,{price:e.target.value})}/></label>
+            <label>Qty<input type="number" min="1" max="20" disabled={!selected} value={item?.quantity??"1"} onChange={(e)=>updateItem(product.id,{quantity:e.target.value})}/></label>
+            <label>Unit<input disabled={!selected} value={item?.unit??""} onChange={(e)=>updateItem(product.id,{unit:e.target.value})} placeholder="500 g"/></label>
+          </div>;
+        })}
+      </div>}
+    </fieldset>
+    {error&&<p className="auth-error">{error}</p>}
+    {!canSubmit&&!error&&<p className="muted-note">Fill title, combo price, N, and select at least N vegetables with price and quantity.</p>}
+    <div className="row-actions">
+      <button className="primary" disabled={busy||!canSubmit} type="submit">{busy?"Saving…":offer?"Save changes":"Create combo offer"}</button>
+      <button className="secondary" type="button" disabled={busy} onClick={onDone}>Cancel</button>
+    </div>
+  </form>;
 }
 
 function AdminBanners(){
