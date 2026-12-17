@@ -2832,3 +2832,53 @@ body {
   .coupons-studio-hero { flex-direction: column; align-items: flex-start; }
   .coupons-studio-grid { grid-template-columns: 1fr; }
 }
+
+/* Vegetable combo picker: photo/name selection first, offer values after. */
+.combo-vegetable-picker { gap: 12px; }
+.combo-vegetable-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 2px;
+}
+.combo-vegetable-choice {
+  position: relative;
+  display: grid;
+  grid-template-rows: 110px auto;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.combo-vegetable-choice:hover { border-color: #f47745; box-shadow: 0 5px 16px #ef5b2a12; }
+.combo-vegetable-choice.selected { border-color: var(--o); background: #fff7f2; }
+.combo-vegetable-choice input { position: absolute; top: 14px; right: 14px; width: 18px; height: 18px; accent-color: var(--o); }
+.combo-vegetable-choice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 11px; font-weight: 800; }
+.combo-vegetable-photo { width: 100%; height: 110px; border-radius: 8px; object-fit: cover; background: #f5f2ef; }
+.combo-vegetable-photo.image-upload-empty { display: grid; place-items: center; color: var(--muted); font-size: 10px; }
+.combo-selected-items { display: grid; gap: 10px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.combo-selected-items h5, .combo-selected-items p { margin: 0; }
+.combo-selected-item { display: grid; grid-template-columns: 48px minmax(130px, 1.4fr) repeat(3, minmax(100px, 1fr)) auto; gap: 10px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.combo-selected-photo { width: 48px; height: 48px; align-self: center; border-radius: 8px; object-fit: cover; background: #f5f2ef; }
+.combo-selected-photo.image-upload-empty { display: grid; place-items: center; color: var(--muted); font-size: 9px; }
+.combo-selected-name { align-self: center; overflow-wrap: anywhere; font-size: 11px; }
+.combo-selected-item label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.combo-selected-item input { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 900px) {
+  .combo-vegetable-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 7px; }
+  .combo-vegetable-choice { grid-template-rows: 90px auto; padding: 7px; }
+  .combo-vegetable-photo { height: 90px; }
+  .combo-selected-item { grid-template-columns: 44px repeat(2, minmax(0, 1fr)); align-items: center; }
+  .combo-selected-photo { width: 42px; height: 42px; }
+  .combo-selected-name { grid-column: 2 / -1; }
+  .combo-price-field { grid-column: 1 / 2; }
+  .combo-quantity-field { grid-column: 2 / 3; }
+  .combo-unit-field { grid-column: 1 / 2; }
+  .combo-selected-item > button { grid-column: 2 / 3; }
+}

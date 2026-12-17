@@ -1901,20 +1901,32 @@ function ComboOfferForm({offer,products,onDone}:{offer?:AdminComboOffer;products
       <label>Items customer must pick (N)<input required type="number" min="1" max={Math.max(1,form.items.length||50)} value={form.maxItems} onChange={(e)=>setForm({...form,maxItems:e.target.value})} placeholder="10"/></label>
       <label className="checkbox-inline" style={{alignSelf:"end"}}><input type="checkbox" checked={form.active} onChange={(e)=>setForm({...form,active:e.target.checked})}/> Active</label>
     </div>
-    <fieldset className="target-picker">
-      <legend>Vegetables in this combo ({form.items.length} selected)</legend>
-      <p className="muted-note">Select products from the Vegetables catalog. Set each item&apos;s offer price and quantity included when the customer picks it. N must be ≤ selected count.</p>
+    <fieldset className="target-picker combo-vegetable-picker">
+      <legend>Choose vegetables ({form.items.length} selected)</legend>
+      <p className="muted-note">Choose by photo and name. Then set the offer price and quantity for each selected vegetable below.</p>
       {!products.length?<p className="muted-note">No vegetable products found. Add some in Catalog first.</p>:
-      <div className="directory" style={{maxHeight:320,overflow:"auto"}}>
+      <div className="combo-vegetable-grid">
         {products.map((product)=>{
           const selected=selectedIds.has(product.id);
-          const item=form.items.find((row)=>row.productId===product.id);
-          return <div key={product.id} className="row-actions" style={{display:"grid",gridTemplateColumns:"auto 1fr repeat(3,minmax(80px,110px))",gap:8,alignItems:"center",padding:"6px 0",borderBottom:"1px solid #eee"}}>
+          return <label key={product.id} className={`combo-vegetable-choice${selected?" selected":""}`}>
             <input type="checkbox" checked={selected} onChange={()=>toggleProduct(product)}/>
-            <span><b>{product.name}</b><small style={{display:"block"}}>Catalog ₹{product.price} · stock {product.stock}{product.unit?` · ${product.unit}`:""}</small></span>
-            <label>Price<input type="number" min="0" step="0.01" disabled={!selected} value={item?.price??""} onChange={(e)=>updateItem(product.id,{price:e.target.value})}/></label>
-            <label>Qty<input type="number" min="1" max="20" disabled={!selected} value={item?.quantity??"1"} onChange={(e)=>updateItem(product.id,{quantity:e.target.value})}/></label>
-            <label>Unit<input disabled={!selected} value={item?.unit??""} onChange={(e)=>updateItem(product.id,{unit:e.target.value})} placeholder="500 g"/></label>
+            <DatabaseImage value={product.imageUrl} alt={product.name} className="combo-vegetable-photo"/>
+            <span title={product.name}>{product.name}</span>
+          </label>;
+        })}
+      </div>}
+      {form.items.length>0&&<div className="combo-selected-items">
+        <h5>Set offer price and quantity</h5>
+        <p className="muted-note">These values apply to the selected vegetables in this combo. The customer chooses exactly N items from the pool.</p>
+        {form.items.map((item)=>{
+          const product=products.find((row)=>row.id===item.productId);
+          return <div key={item.productId} className="combo-selected-item">
+            <DatabaseImage value={product?.imageUrl} alt={product?.name??item.productId} className="combo-selected-photo"/>
+            <b className="combo-selected-name">{product?.name??item.productId}</b>
+            <label className="combo-price-field">Offer price (₹)<input type="number" min="0" step="0.01" value={item.price} onChange={(e)=>updateItem(item.productId,{price:e.target.value})}/></label>
+            <label className="combo-quantity-field">Quantity<input type="number" min="1" max="20" value={item.quantity} onChange={(e)=>updateItem(item.productId,{quantity:e.target.value})}/></label>
+            <label className="combo-unit-field">Unit<input value={item.unit??""} onChange={(e)=>updateItem(item.productId,{unit:e.target.value})} placeholder="500 g"/></label>
+            <button className="secondary" type="button" onClick={()=>{const product=products.find((row)=>row.id===item.productId);if(product)toggleProduct(product);}}>Remove</button>
           </div>;
         })}
       </div>}
