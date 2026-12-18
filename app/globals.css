@@ -2882,3 +2882,8 @@ body {
   .combo-unit-field { grid-column: 1 / 2; }
   .combo-selected-item > button { grid-column: 2 / 3; }
 }
+
+
+.auth-form.inline-form > h3 { grid-column: 1 / -1; margin: 8px 0 0; color: #202127; font-size: 15px; }
+.auth-form.inline-form .vendor-bank-details { grid-column: 1 / -1; }
+.auth-form.inline-form textarea { width: 100%; min-height: 96px; border: 1px solid #e4dcd4; border-radius: 10px; padding: 11px 12px; font: inherit; resize: vertical; }

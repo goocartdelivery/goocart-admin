@@ -592,7 +592,7 @@ function AdminAutomation(){
   </WorkspacePage>;
 }
 
-type AdminRestaurant = { id:string; name:string; imageUrl:string|null; area:string; address:string; businessType:string|null; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; settlementFrequency:"PER_ORDER"|"DAILY"|"WEEKLY"; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
+type AdminRestaurant = { id:string; name:string; imageUrl:string|null; area:string; address:string; businessType:string|null; gst:string|null; pan:string|null; bankDetails:Record<string,unknown>|null; cuisines:string[]; deliveryTimeMin:number|null; deliveryTimeMax:number|null; priceForOne:number|null; priceForTwo:number|null; vegOnly:boolean; openingTime:string|null; closingTime:string|null; serviceRadiusKm:number; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; settlementFrequency:"PER_ORDER"|"DAILY"|"WEEKLY"; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
 type AdminVendorUser = { id:string; name:string; email:string; username?:string|null; role:string; status:string };
 type AdminVendorTeamMember = { id:string; name:string; email:string; phone:string|null; role:string; status:string; staffTitle:string|null; isPrimaryOwner:boolean; permissions:string[] };
 async function adminApi<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`/api/v1/admin${path}`,{...init,cache:"no-store",headers:{"content-type":"application/json",...init?.headers}});const json=await res.json() as {success:boolean;data?:T;error?:{message:string}};if(!json.success||!json.data)throw new Error(json.error?.message||"Request failed");return json.data;}
@@ -743,33 +743,55 @@ function CreateVendorForm({onCreated}:{onCreated:(record:{name:string;vendorId:s
     <button className="primary" disabled={busy}>{busy?"Creating…":"Create vendor"}</button>
   </form>;
 }
-
 function EditVendorForm({restaurant,onSaved}:{restaurant:AdminRestaurant;onSaved:()=>void}){
-  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",latitude:String(restaurant.latitude??""),longitude:String(restaurant.longitude??""),commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent),settlementFrequency:restaurant.settlementFrequency||"WEEKLY"});
+  const [form,setForm]=useState({name:restaurant.name,imageUrl:restaurant.imageUrl||"",area:restaurant.area,address:restaurant.address||"",latitude:String(restaurant.latitude??""),longitude:String(restaurant.longitude??""),businessType:restaurant.businessType||"",gst:restaurant.gst||"",pan:restaurant.pan||"",bankDetails:JSON.stringify(restaurant.bankDetails??{},null,2),cuisines:(restaurant.cuisines||[]).join(", "),deliveryTimeMin:restaurant.deliveryTimeMin===null?"":String(restaurant.deliveryTimeMin),deliveryTimeMax:restaurant.deliveryTimeMax===null?"":String(restaurant.deliveryTimeMax),priceForOne:restaurant.priceForOne===null?"":String(restaurant.priceForOne),priceForTwo:restaurant.priceForTwo===null?"":String(restaurant.priceForTwo),vegOnly:Boolean(restaurant.vegOnly),openingTime:restaurant.openingTime||"",closingTime:restaurant.closingTime||"",serviceRadiusKm:String(restaurant.serviceRadiusKm||8),isOpen:restaurant.isOpen,status:restaurant.status,commissionPercent:restaurant.commissionPercent===null?"":String(restaurant.commissionPercent),settlementFrequency:restaurant.settlementFrequency||"WEEKLY",ownerName:restaurant.owner?.name||"",ownerEmail:restaurant.owner?.email||"",ownerPhone:restaurant.owner?.phone||"",ownerUsername:restaurant.owner?.username||""});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
       const coordinatesChanged=form.latitude!==String(restaurant.latitude??"")||form.longitude!==String(restaurant.longitude??"");
       if(coordinatesChanged&&(!form.latitude||!form.longitude))throw new Error("Enter both coordinates to move this vendor pin.");
-      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,...(coordinatesChanged?{latitude:Number(form.latitude),longitude:Number(form.longitude)}:{}),commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent),settlementFrequency:form.settlementFrequency})});
+      if(form.deliveryTimeMax&&Number(form.deliveryTimeMin||0)>Number(form.deliveryTimeMax))throw new Error("Minimum delivery time cannot exceed maximum delivery time.");
+      let bankDetails:Record<string,unknown>|null=null;try{bankDetails=form.bankDetails.trim()?JSON.parse(form.bankDetails):null;if(bankDetails!==null&&(typeof bankDetails!=="object"||Array.isArray(bankDetails)))throw new Error();}catch{throw new Error("Enter bank details as a valid JSON object, or leave the field blank.");}
+      if(restaurant.owner)await adminApi(`/restaurants/${restaurant.id}/users/${restaurant.owner.id}`,{method:"PATCH",body:JSON.stringify({name:form.ownerName,email:form.ownerEmail,phone:form.ownerPhone,username:form.ownerUsername})});
+      await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({name:form.name,imageUrl:form.imageUrl||null,area:form.area,address:form.address,businessType:form.businessType||null,gst:form.gst||null,pan:form.pan||null,bankDetails,cuisines:form.cuisines.split(",").map((item)=>item.trim()).filter(Boolean),deliveryTimeMin:form.deliveryTimeMin===""?null:Number(form.deliveryTimeMin),deliveryTimeMax:form.deliveryTimeMax===""?null:Number(form.deliveryTimeMax),priceForOne:form.priceForOne===""?null:Number(form.priceForOne),priceForTwo:form.priceForTwo===""?null:Number(form.priceForTwo),vegOnly:form.vegOnly,openingTime:form.openingTime||null,closingTime:form.closingTime||null,serviceRadiusKm:Number(form.serviceRadiusKm),isOpen:form.isOpen,...(coordinatesChanged?{latitude:Number(form.latitude),longitude:Number(form.longitude)}:{}),commissionPercent:form.commissionPercent===""?null:Number(form.commissionPercent),settlementFrequency:form.settlementFrequency})});
+      if(form.status!==restaurant.status){await adminApi(`/restaurants/${restaurant.id}/status`,{method:"PATCH",body:JSON.stringify({status:form.status})});if(form.status==="ACTIVE"&&!form.isOpen)await adminApi(`/restaurants/${restaurant.id}`,{method:"PATCH",body:JSON.stringify({isOpen:false})});}
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Could not save this vendor");}finally{setBusy(false);}
   };
   return <form className="auth-form inline-form" onSubmit={(e)=>void save(e)}>
+    <h3>Business details</h3>
     <ImageUploadField label="Shop / restaurant photo" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
     <label>Business name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
+    <label>Business type<input value={form.businessType} onChange={(e)=>setForm({...form,businessType:e.target.value})}/></label>
     <label>Address<input required value={form.address} onChange={(e)=>setForm({...form,address:e.target.value})}/></label>
     <label>Area<input required value={form.area} onChange={(e)=>setForm({...form,area:e.target.value})}/></label>
     <CoordinateFields latitude={form.latitude} longitude={form.longitude} onChange={(latitude,longitude)=>setForm({...form,latitude,longitude})} copy="The current vendor pin is shown below. Change both coordinates to place the shop manually; otherwise address edits are geocoded."/>
+    <label>Cuisines (comma separated)<input value={form.cuisines} onChange={(e)=>setForm({...form,cuisines:e.target.value})} placeholder="Biryani, Chinese"/></label>
+    <label>GST number<input value={form.gst} onChange={(e)=>setForm({...form,gst:e.target.value.toUpperCase()})}/></label>
+    <label>PAN number<input value={form.pan} onChange={(e)=>setForm({...form,pan:e.target.value.toUpperCase()})}/></label>
+    <label className="vendor-bank-details">Bank details (JSON)<textarea rows={4} value={form.bankDetails} onChange={(e)=>setForm({...form,bankDetails:e.target.value})} placeholder="{ &quot;accountNumber&quot;: &quot;…&quot;, &quot;ifsc&quot;: &quot;…&quot; }"/></label>
+    <h3>Owner account</h3>
+    {restaurant.owner?<><label>Owner name<input required value={form.ownerName} onChange={(e)=>setForm({...form,ownerName:e.target.value})}/></label><label>Owner email<input required type="email" value={form.ownerEmail} onChange={(e)=>setForm({...form,ownerEmail:e.target.value})}/></label><label>Owner phone<input value={form.ownerPhone} onChange={(e)=>setForm({...form,ownerPhone:e.target.value})}/></label><label>Owner username<input value={form.ownerUsername} onChange={(e)=>setForm({...form,ownerUsername:e.target.value.toLowerCase()})}/></label></>:<p className="muted-note">No owner is assigned. Use the owner selector above to assign an existing vendor account, or create an account from the Team controls.</p>}
+    <h3>Availability and service</h3>
+    <label className="checkbox-label"><input type="checkbox" checked={form.isOpen} onChange={(e)=>setForm({...form,isOpen:e.target.checked})}/>Accepting customer orders</label>
+    <label>Account status<select value={form.status} onChange={(e)=>setForm({...form,status:e.target.value})}><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option><option value="DISABLED">Disabled</option></select></label>
+    <label>Opening time<input type="time" value={form.openingTime} onChange={(e)=>setForm({...form,openingTime:e.target.value})}/></label>
+    <label>Closing time<input type="time" value={form.closingTime} onChange={(e)=>setForm({...form,closingTime:e.target.value})}/></label>
+    <label>Service radius (km)<input type="number" min="0.1" max="500" step="0.1" value={form.serviceRadiusKm} onChange={(e)=>setForm({...form,serviceRadiusKm:e.target.value})}/></label>
+    <label>Delivery time minimum (minutes)<input type="number" min="0" max="1440" value={form.deliveryTimeMin} onChange={(e)=>setForm({...form,deliveryTimeMin:e.target.value})}/></label>
+    <label>Delivery time maximum (minutes)<input type="number" min="0" max="1440" value={form.deliveryTimeMax} onChange={(e)=>setForm({...form,deliveryTimeMax:e.target.value})}/></label>
+    <label>Price for one (₹)<input type="number" min="0" value={form.priceForOne} onChange={(e)=>setForm({...form,priceForOne:e.target.value})}/></label>
+    <label>Price for two (₹)<input type="number" min="0" value={form.priceForTwo} onChange={(e)=>setForm({...form,priceForTwo:e.target.value})}/></label>
+    <label className="checkbox-label"><input type="checkbox" checked={form.vegOnly} onChange={(e)=>setForm({...form,vegOnly:e.target.checked})}/>Vegetarian only</label>
+    <h3>Commission and settlement</h3>
     <label>Commission rate (%)<input type="number" min="0" max="100" step="0.1" placeholder="Platform default" value={form.commissionPercent} onChange={(e)=>setForm({...form,commissionPercent:e.target.value})}/></label>
     <label>Settlement frequency<select value={form.settlementFrequency} onChange={(e)=>setForm({...form,settlementFrequency:e.target.value as typeof form.settlementFrequency})}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
-    <p className="muted-note">Current pin: {restaurant.latitude?.toFixed(6)}, {restaurant.longitude?.toFixed(6)}. Address/area edits re-geocode the pin unless you change the coordinates.</p>
+    <p className="muted-note">Commission is deducted from item value before discounts. Delivery fees, taxes, and customer charges are excluded from vendor commission. Current pin: {restaurant.latitude?.toFixed(6)}, {restaurant.longitude?.toFixed(6)}.</p>
     {error&&<p className="auth-error">{error}</p>}
-    <button className="primary" disabled={busy}>{busy?"Saving…":"Save vendor"}</button>
+    <button className="primary" disabled={busy}>{busy?"Saving…":"Save vendor details"}</button>
   </form>;
 }
-
 function RestaurantAutomationPanel({restaurant,onChange}:{restaurant:AdminRestaurant;onChange:()=>Promise<void>}){
   const [form,setForm]=useState({
     autoAcceptanceMode:restaurant.autoAcceptanceMode||"MANUAL",
