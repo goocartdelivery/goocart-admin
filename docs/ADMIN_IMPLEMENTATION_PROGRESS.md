@@ -13,6 +13,10 @@ Updated 2026-12-13. Scope: Admin Panel only.
 - Exposed Edit/Delete for product-derived subcategories while keeping top-level deletion guarded when products are still attached.
 - Added direct franchise onboarding actions for creating the first branch and franchise administrator.
 - Added screen audit, feature gap analysis, API mapping and permission matrix documents.
+- Connected partner assignment lists to live per-service workload capacity. Partners may receive food orders up to the configured limit while their ride and parcel slots remain independently available.
+- Added an Admin setting for the maximum concurrent food orders per delivery partner, defaulting to 3 from backend settings.
+- Added live food/parcel/ride workload counts to Delivery Partners and enabled reassignment controls for ride and parcel requests.
+- Added the Admin “Mark ready for pickup” action for preparing food orders and exposed the backend pickup OTP in order detail for handoff support.
 
 ## Remaining
 

@@ -1523,6 +1523,84 @@ button:disabled {
 
 .target-picker small { font-size: 8px; color: var(--muted); }
 
+/* Vegetable banner offers use live catalog records with per-banner pack pricing. */
+.banner-vegetable-offer-picker {
+  max-height: 430px;
+  overflow-y: auto;
+  align-content: start;
+}
+
+.banner-offer-product {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #fff;
+}
+
+.banner-offer-product.is-selected {
+  border-color: #ff6a36;
+  background: #fff8f4;
+}
+
+.banner-offer-product-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.banner-offer-product-image {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  object-fit: cover;
+  border-radius: 9px;
+  background: #f5f2ef;
+}
+
+.banner-offer-product-select > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.banner-offer-product-select b {
+  font-size: 10px;
+}
+
+.banner-offer-product-select small {
+  font-size: 8px;
+  color: var(--muted);
+}
+
+.banner-offer-product-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(100px, 1fr));
+  gap: 8px;
+  padding-left: 24px;
+}
+
+.banner-offer-product-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.banner-offer-product-fields input {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 680px) {
+  .banner-offer-product-fields {
+    grid-template-columns: 1fr;
+    padding-left: 0;
+  }
+}
+
 .food-target-group {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -2300,6 +2378,54 @@ body {
 .coupon-create-form > button.primary,
 .coupon-create-form > .auth-error { grid-column: 1 / -1; }
 
+/* Vegetable combo picker: photo/name selection first, offer values after. */
+.combo-vegetable-picker { gap: 12px; }
+.combo-vegetable-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 2px;
+}
+.combo-vegetable-choice {
+  position: relative;
+  display: grid;
+  grid-template-rows: 110px auto;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.combo-vegetable-choice:hover { border-color: #f47745; box-shadow: 0 5px 16px #ef5b2a12; }
+.combo-vegetable-choice.selected { border-color: var(--o); background: #fff7f2; }
+.combo-vegetable-choice input { position: absolute; top: 14px; right: 14px; width: 18px; height: 18px; accent-color: var(--o); }
+.combo-vegetable-choice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 11px; font-weight: 800; }
+.combo-vegetable-photo { width: 100%; height: 110px; border-radius: 8px; object-fit: cover; background: #f5f2ef; }
+.combo-vegetable-photo.image-upload-empty { display: grid; place-items: center; color: var(--muted); font-size: 10px; }
+.combo-selected-items { display: grid; gap: 10px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.combo-selected-items h5, .combo-selected-items p { margin: 0; }
+.combo-selected-item { display: grid; grid-template-columns: 48px minmax(130px, 1.4fr) repeat(3, minmax(100px, 1fr)) auto; gap: 10px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.combo-selected-photo { width: 48px; height: 48px; align-self: center; border-radius: 8px; object-fit: cover; background: #f5f2ef; }
+.combo-selected-photo.image-upload-empty { display: grid; place-items: center; color: var(--muted); font-size: 9px; }
+.combo-selected-name { align-self: center; overflow-wrap: anywhere; font-size: 11px; }
+.combo-selected-item label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.combo-selected-item input { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
+
+@media (max-width: 760px) {
+  .combo-vegetable-grid { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 7px; }
+  .combo-vegetable-choice { grid-template-rows: 88px auto; padding: 7px; }
+  .combo-vegetable-photo { height: 88px; }
+  .combo-selected-item { grid-template-columns: 42px minmax(0, 1fr) repeat(2, minmax(90px, 1fr)); }
+  .combo-selected-photo { width: 42px; height: 42px; }
+  .combo-selected-item label:nth-last-of-type(1) { grid-column: 2 / 3; }
+  .combo-selected-item > button { grid-column: 3 / -1; }
+}
+
 @media (max-width: 1080px) {
   .banner-list > .banner-card { grid-template-columns: 90px minmax(150px, 1fr) auto; }
   .banner-card-image { width: 90px; }
@@ -2832,62 +2958,3 @@ body {
   .coupons-studio-hero { flex-direction: column; align-items: flex-start; }
   .coupons-studio-grid { grid-template-columns: 1fr; }
 }
-
-/* Vegetable combo picker: photo/name selection first, offer values after. */
-.combo-vegetable-picker { gap: 12px; }
-.combo-vegetable-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 10px;
-  max-height: 360px;
-  overflow: auto;
-  padding: 2px;
-}
-.combo-vegetable-choice {
-  position: relative;
-  display: grid;
-  grid-template-rows: 110px auto;
-  gap: 8px;
-  min-width: 0;
-  padding: 9px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
-  cursor: pointer;
-  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
-}
-.combo-vegetable-choice:hover { border-color: #f47745; box-shadow: 0 5px 16px #ef5b2a12; }
-.combo-vegetable-choice.selected { border-color: var(--o); background: #fff7f2; }
-.combo-vegetable-choice input { position: absolute; top: 14px; right: 14px; width: 18px; height: 18px; accent-color: var(--o); }
-.combo-vegetable-choice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 11px; font-weight: 800; }
-.combo-vegetable-photo { width: 100%; height: 110px; border-radius: 8px; object-fit: cover; background: #f5f2ef; }
-.combo-vegetable-photo.image-upload-empty { display: grid; place-items: center; color: var(--muted); font-size: 10px; }
-.combo-selected-items { display: grid; gap: 10px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
-.combo-selected-items h5, .combo-selected-items p { margin: 0; }
-.combo-selected-item { display: grid; grid-template-columns: 48px minmax(130px, 1.4fr) repeat(3, minmax(100px, 1fr)) auto; gap: 10px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-.combo-selected-photo { width: 48px; height: 48px; align-self: center; border-radius: 8px; object-fit: cover; background: #f5f2ef; }
-.combo-selected-photo.image-upload-empty { display: grid; place-items: center; color: var(--muted); font-size: 9px; }
-.combo-selected-name { align-self: center; overflow-wrap: anywhere; font-size: 11px; }
-.combo-selected-item label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
-.combo-selected-item input { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
-@media (max-width: 900px) {
-  .combo-vegetable-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 7px; }
-  .combo-vegetable-choice { grid-template-rows: 90px auto; padding: 7px; }
-  .combo-vegetable-photo { height: 90px; }
-  .combo-selected-item { grid-template-columns: 44px repeat(2, minmax(0, 1fr)); align-items: center; }
-  .combo-selected-photo { width: 42px; height: 42px; }
-  .combo-selected-name { grid-column: 2 / -1; }
-  .combo-price-field { grid-column: 1 / 2; }
-  .combo-quantity-field { grid-column: 2 / 3; }
-  .combo-unit-field { grid-column: 1 / 2; }
-  .combo-selected-item > button { grid-column: 2 / 3; }
-}
-
-
-.auth-form.inline-form > h3 { grid-column: 1 / -1; margin: 8px 0 0; color: #202127; font-size: 15px; }
-.auth-form.inline-form .vendor-bank-details { grid-column: 1 / -1; }
-.auth-form.inline-form textarea { width: 100%; min-height: 96px; border: 1px solid #e4dcd4; border-radius: 10px; padding: 11px 12px; font: inherit; resize: vertical; }
-
-.food-catalog-list article { grid-template-columns: auto minmax(160px, 1fr) auto auto; }
-.food-catalog-list .food-item-available { color: #15803d; font-size: 9px; font-weight: 800; }
-@media (max-width: 700px) { .food-catalog-list article > b, .food-catalog-list article > small { grid-column: 2; } }
