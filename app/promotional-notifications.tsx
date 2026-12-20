@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 
 type Audience = "ALL" | "NEW_30_DAYS" | "WITH_ORDERS" | "NO_ORDERS";
 type Campaign = { id:string; title:string; body:string; imageUrl:string|null; offerTitle:string; offerDescription:string; offerCode:string; deepLink:string; audience:Audience; scheduledAt:string|null; status:string; targetUsers:number; acceptedByExpo:number; failed:number; sentAt:string|null; lastError:string|null; createdAt:string };
@@ -23,7 +24,7 @@ export function PromotionalNotifications(){
   const [audience,setAudience]=useState<Audience>("ALL");const [scheduledAt,setScheduledAt]=useState("");
   const [busy,setBusy]=useState(false);const [uploading,setUploading]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const load=useCallback(async()=>{try{const [campaignResult,audienceResult]=await Promise.all([request<{campaigns:Campaign[]}>('/campaigns'),request<{audiences:Record<Audience,number>;registeredDevices:number}>('/campaigns/audience-counts')]);setCampaigns(campaignResult.campaigns);setCounts(audienceResult.audiences);setRegisteredDevices(audienceResult.registeredDevices);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load campaign history");}},[]);
-  useEffect(()=>{void load();const timer=setInterval(()=>void load(),15000);return()=>clearInterval(timer);},[load]);
+  useEffect(()=>{const initial=setTimeout(()=>void load(),0);const timer=setInterval(()=>void load(),15000);return()=>{clearTimeout(initial);clearInterval(timer);};},[load]);
   const upload=async(file:File)=>{setUploading(true);setError("");try{const form=new FormData();form.set("file",file);const result=await request<{imageUrl:string}>("/uploads/banner?service=FOOD",{method:"POST",body:form});setImageUrl(result.imageUrl);}catch(e){setError(e instanceof Error?e.message:"Image upload failed");}finally{setUploading(false);}};
   const clearForm=()=>{setTitle("");setBody("");setImageUrl("");setOfferTitle("");setOfferDescription("");setOfferCode("");setDeepLink("");setAudience("ALL");setScheduledAt("");};
   const create=async(sendNow:boolean)=>{setBusy(true);setError("");setNotice("");try{await request<{campaign:Campaign}>("/campaigns",{method:"POST",body:JSON.stringify({title,body,imageUrl,offerTitle,offerDescription,offerCode,deepLink,audience,scheduledAt:sendNow?null:scheduledAt?new Date(scheduledAt).toISOString():null,sendNow})});clearForm();setNotice(sendNow?"Campaign send started. Results will update here.":scheduledAt?"Campaign scheduled.":"Campaign saved as a draft.");await load();}catch(e){setError(e instanceof Error?e.message:"Could not create campaign");}finally{setBusy(false);}};
@@ -43,13 +44,13 @@ export function PromotionalNotifications(){
         <label>Customer audience<select value={audience} onChange={(e)=>setAudience(e.target.value as Audience)}>{(Object.keys(audienceLabels) as Audience[]).map((key)=><option key={key} value={key}>{audienceLabels[key]} · {counts[key].toLocaleString()}</option>)}</select></label>
         <label>Schedule for (optional)<input type="datetime-local" value={scheduledAt} onChange={(e)=>setScheduledAt(e.target.value)}/></label>
       </div>
-      <div className="image-upload"><label>Campaign image (optional)<div className="image-upload-controls"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading||busy} onChange={(e)=>{const file=e.target.files?.[0];if(file)void upload(file);e.currentTarget.value="";}}/>{uploading&&<small>Uploading image…</small>}{imageUrl&&<button type="button" className="secondary" onClick={()=>setImageUrl("")}>Remove image</button>}</div></label>{imageUrl&&<img src={imageUrl} alt="Campaign image preview" className="upload-preview"/>}</div>
+      <div className="image-upload"><label>Campaign image (optional)<div className="image-upload-controls"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading||busy} onChange={(e)=>{const file=e.target.files?.[0];if(file)void upload(file);e.currentTarget.value="";}}/>{uploading&&<small>Uploading image…</small>}{imageUrl&&<button type="button" className="secondary" onClick={()=>setImageUrl("")}>Remove image</button>}</div></label>{imageUrl&&<Image src={imageUrl} alt="Offer preview" width={640} height={320} unoptimized className="upload-preview"/>}</div>
       <p className="muted-note">Scheduling the campaign makes its push go live at that time. Include your offer details and app link so the customer app can open the matching offer.</p>
       <div className="row-actions"><button className="secondary" disabled={!ready||Boolean(scheduledAt)} onClick={()=>void create(false)}>{busy?"Saving…":"Save draft"}</button><button className="primary" disabled={!ready||Boolean(scheduledAt)} onClick={()=>void create(true)}>{busy?"Starting…":"Send now"}</button><button className="primary" disabled={!ready||!scheduledAt} onClick={()=>void create(false)}>{busy?"Scheduling…":"Schedule campaign"}</button></div>
     </section>
     <section className="panel"><header><span><h2>Campaign history</h2><small>Expo acceptance counts show tickets accepted by Expo, not confirmed device delivery.</small></span></header>
       {!campaigns.length?<p className="muted-note">No promotional campaigns yet.</p>:<div className="directory">{campaigns.map((campaign)=><article key={campaign.id}>
-        {campaign.imageUrl?<img src={campaign.imageUrl} alt="" className="vendor-thumb"/>:<i>{campaign.title[0]||"P"}</i>}
+        {campaign.imageUrl?<Image src={campaign.imageUrl} alt="" width={80} height={80} unoptimized className="vendor-thumb"/>:<i>{campaign.title[0]||"P"}</i>}
         <span><b>{campaign.title}</b><small>{audienceLabels[campaign.audience]} · {campaign.scheduledAt?`scheduled ${new Date(campaign.scheduledAt).toLocaleString()}`:"created " + new Date(campaign.createdAt).toLocaleString()}</small><small>{campaign.offerTitle}{campaign.offerCode?` · ${campaign.offerCode}`:""}</small><small>{campaign.status==="SENT"?`${campaign.acceptedByExpo} accepted by Expo · ${campaign.failed} failed · audience ${campaign.targetUsers}`:campaign.status}{campaign.lastError?` · ${campaign.lastError}`:""}</small></span>
         <span className={`status status-${campaign.status.toLowerCase()}`}>● {campaign.status}</span>
         {campaign.status==="SCHEDULED"&&<button className="secondary" disabled={busy} onClick={()=>void campaignAction(campaign.id,"pause")}>Pause</button>}

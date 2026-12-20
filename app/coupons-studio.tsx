@@ -165,9 +165,8 @@ export function CouponsStudio() {
 
   useEffect(() => {
     if (!STORE_SERVICES.has(form.service)) {
-      setProducts([]);
-      setCategories([]);
-      return;
+      const timer = setTimeout(() => { setProducts([]); setCategories([]); }, 0);
+      return () => clearTimeout(timer);
     }
     let cancelled = false;
     Promise.all([
@@ -340,8 +339,8 @@ export function CouponsStudio() {
         await adminApi("/coupons", { method: "POST", body: JSON.stringify(payload()) });
         setSaved("Coupon created");
       } else if (selectedId) {
-        const { code: _code, ...rest } = payload();
-        await adminApi(`/coupons/${selectedId}`, { method: "PATCH", body: JSON.stringify(rest) });
+        const update = payload();
+        await adminApi(`/coupons/${selectedId}`, { method: "PATCH", body: JSON.stringify(Object.fromEntries(Object.entries(update).filter(([key]) => key !== "code"))) });
         setSaved("Coupon updated");
       }
       await load();
