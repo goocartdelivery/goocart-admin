@@ -1061,7 +1061,9 @@ function partnerCanAccept(partner:{status:string;partnerApprovalStatus:string;pa
   const eligible=service==="FOOD"?partner.capacity?.canAcceptFood:service==="PARCEL"?partner.capacity?.canAcceptParcel:partner.capacity?.canAcceptRide;
   return typeof eligible==="boolean"?eligible:!partner.partnerBusy;
 }
-type AdminPartnerRow = { id:string; name:string; email:string; phone:string|null; photoUrl:string|null; vehicleType:string|null; vehicleNumber:string|null; licenceNumber:string|null; rcNumber:string|null; aadhaarNumber:string|null; panNumber:string|null; bankDetails:{accountNumber?:string;ifsc?:string;accountHolderName?:string}|null; status:string; partnerApprovalStatus:string; partnerOnline:boolean; partnerBusy:boolean; workload?:PartnerWorkload|null; capacity?:PartnerCapacity|null; partnerRating:number; partnerCompletedDeliveries:number; deliveryPayoutPercent?:number; settlementFrequency?:"PER_ORDER"|"DAILY"|"WEEKLY" };
+type AdminPartnerRow = { id:string; name:string; email:string; phone:string|null; photoUrl:string|null; vehicleType:string|null; vehicleNumber:string|null; licenceNumber:string|null; rcNumber:string|null; aadhaarNumber:string|null; panNumber:string|null; bankDetails:{accountNumber?:string;ifsc?:string;accountHolderName?:string}|null; status:string; partnerApprovalStatus:string; partnerOnline:boolean; partnerBusy:boolean; partnerAllowedServices?:string[]|null; workload?:PartnerWorkload|null; capacity?:PartnerCapacity|null; partnerRating:number; partnerCompletedDeliveries:number; deliveryPayoutPercent?:number; settlementFrequency?:"PER_ORDER"|"DAILY"|"WEEKLY" };
+type PartnerEligibilityReport = { total:number; explicit:number; legacy:number; needsReview:number; partners:Array<{partnerId:string;grantMode:"EXPLICIT"|"LEGACY_DEFAULT";missingBranch:boolean;missingVehicle:boolean;unavailableTenantServices:string[]}> };
+const partnerServiceOptions:[string,string][]=[["FOOD","Food delivery"],["GROCERY","Grocery delivery"],["VEGETABLES","Vegetables delivery"],["MEAT","Meat delivery"],["BIKE_TAXI","Bike taxi"],["PARCEL","Parcel delivery"]];
 
 function AdminPartners(){
   const [partners,setPartners]=useState<AdminPartnerRow[]|null>(null);
@@ -1071,7 +1073,9 @@ function AdminPartners(){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [query,setQuery]=useState("");
-  const load=useCallback(async()=>{try{const r=await adminApi<{partners:AdminPartnerRow[]}>("/partners");setPartners(r.partners);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load delivery partners");}},[]);
+  const [grantFilter,setGrantFilter]=useState("ALL");
+  const [eligibility,setEligibility]=useState<PartnerEligibilityReport|null>(null);
+  const load=useCallback(async()=>{try{const [r,report]=await Promise.all([adminApi<{partners:AdminPartnerRow[]}>("/partners"),adminApi<PartnerEligibilityReport>("/partners/eligibility-report")]);setPartners(r.partners);setEligibility(report);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load delivery partners");}},[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);const t=setInterval(()=>void load(),8000);return()=>{clearTimeout(initial);clearInterval(t);};},[load]);
   const setApproval=async(id:string,approvalStatus:string)=>{setBusy(true);try{await adminApi(`/partners/${id}/approval`,{method:"PATCH",body:JSON.stringify({approvalStatus})});await load();}catch(e){setError(e instanceof Error?e.message:"Could not update approval");}finally{setBusy(false);}};
   const setStatus=async(id:string,status:string)=>{setBusy(true);try{await adminApi(`/partners/${id}/status`,{method:"PATCH",body:JSON.stringify({status})});await load();}catch(e){setError(e instanceof Error?e.message:"Could not update status");}finally{setBusy(false);}};
@@ -1079,7 +1083,7 @@ function AdminPartners(){
 
   return <WorkspacePage eyebrow="DELIVERY FLEET" title="Delivery partners" copy="Approve new partners, and control who can go online and receive deliveries.">
     {error&&<p className="auth-error">{error}</p>}
-    {partners&&<Kpis items={[[String(partners.length),"Registered partners","All accounts"],[String(partners.filter((p)=>p.partnerApprovalStatus==="PENDING").length),"Pending review","Approval required"],[String(partners.filter((p)=>p.partnerOnline).length),"Online now","Live availability"],[String(partners.reduce((sum,p)=>sum+p.partnerCompletedDeliveries,0)),"Completed deliveries","All time"]]}/>}
+    {partners&&<Kpis items={[[String(partners.length),"Registered partners","All accounts"],[String(partners.filter((p)=>p.partnerApprovalStatus==="PENDING").length),"Pending review","Approval required"],[String(partners.filter((p)=>p.partnerOnline).length),"Online now","Live availability"],[String(eligibility?.legacy??0),"Legacy service grants","Review scope before dispatch"]]}/>}
     <FlowSteps steps={[
       ["1","Create partner login","Enter identity, KYC documents, bank details and a temporary password."],
       ["2","Verify & approve","Keep pending until documents are checked, or approve immediately."],
@@ -1089,7 +1093,7 @@ function AdminPartners(){
     <PrimaryActionButton label={showCreate?"Cancel":"+ Create Delivery Partner"} onClick={()=>setShowCreate(!showCreate)}/>
     {created&&<AccountCreatedNotice title="Delivery partner created" onDismiss={()=>setCreated(null)} details={[["Partner",created.name],["Partner ID",created.partnerId],["Login",created.email],["Mobile",created.phone],["Vehicle",created.vehicle],["Approval",created.approval],["Temporary password",created.password]]}/>}
     {showCreate&&<CreatePartnerForm onCreated={(record)=>{setShowCreate(false);setCreated(record);void load();}}/>}
-    {partners!==null&&partners.length>0&&<label className="directory-search">Search partners<input type="search" value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Name, partner ID, email, phone or vehicle"/></label>}
+    {partners!==null&&partners.length>0&&<div style={{display:"flex",gap:12,alignItems:"end",flexWrap:"wrap"}}><label className="directory-search" style={{flex:1}}>Search partners<input type="search" value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Name, partner ID, email, phone or vehicle"/></label><label>Service grant review<select value={grantFilter} onChange={(e)=>setGrantFilter(e.target.value)}><option value="ALL">All partners</option><option value="LEGACY_DEFAULT">Legacy grants</option><option value="MISSING_BRANCH">Missing branch</option><option value="MISSING_VEHICLE">Missing vehicle</option><option value="TENANT_SERVICE">Services unavailable in franchise</option></select></label></div>}
     {partners===null?<Empty title="Loading…" copy="Fetching delivery partners."/>:!partners.length?<Empty title="No delivery partners yet" copy="Create one above to get started."/>:
     <div className="data-table-wrap">
       <table className="data-table partners-table">
@@ -1110,7 +1114,7 @@ function AdminPartners(){
           </tr>
         </thead>
         <tbody>
-          {partners.filter((p)=>`${p.name} ${p.id} ${p.email} ${p.phone??""} ${p.vehicleType??""} ${p.vehicleNumber??""}`.toLowerCase().includes(query.trim().toLowerCase())).map((p)=><Fragment key={p.id}>
+          {partners.filter((p)=>{const textMatch=`${p.name} ${p.id} ${p.email} ${p.phone??""} ${p.vehicleType??""} ${p.vehicleNumber??""}`.toLowerCase().includes(query.trim().toLowerCase());const report=eligibility?.partners.find((row)=>row.partnerId===p.id);const grantMatch=grantFilter==="ALL"||(grantFilter==="LEGACY_DEFAULT"&&report?.grantMode==="LEGACY_DEFAULT")||(grantFilter==="MISSING_BRANCH"&&report?.missingBranch)||(grantFilter==="MISSING_VEHICLE"&&report?.missingVehicle)||(grantFilter==="TENANT_SERVICE"&&Boolean(report?.unavailableTenantServices.length));return textMatch&&grantMatch;}).map((p)=><Fragment key={p.id}>
             <tr>
               <td>
                 <div className="data-table-person">
@@ -1127,7 +1131,7 @@ function AdminPartners(){
               <td><b>{p.deliveryPayoutPercent??90}%</b><small className="partner-frequency">{label(p.settlementFrequency??"WEEKLY")} settlement</small></td>
               <td><span className={`status status-${p.partnerApprovalStatus.toLowerCase()}`}>● {label(p.partnerApprovalStatus)}</span></td>
               <td><span className={`status status-${p.status.toLowerCase()}`}>● {label(p.status)}</span></td>
-              <td><span className={`status status-${p.partnerOnline?"online":"offline"}`}>● {p.partnerOnline?"Online":"Offline"}</span><small className="partner-frequency">Food {p.workload?.foodOrders??0}/{p.capacity?.maxFoodOrders??3} · Parcel {p.workload?.parcels??0}/1 · Ride {p.workload?.rides??0}/1</small></td>
+              <td><span className={`status status-${p.partnerOnline?"online":"offline"}`}>● {p.partnerOnline?"Online":"Offline"}</span><small className="partner-frequency">Food {p.workload?.foodOrders??0}/{p.capacity?.maxFoodOrders??3} · Parcel {p.workload?.parcels??0}/1 · Ride {p.workload?.rides??0}/1</small><small className="partner-frequency">Services: {(p.partnerAllowedServices??partnerServiceOptions.map(([key])=>key)).map((key)=>partnerServiceOptions.find(([value])=>value===key)?.[1]??key).join(", ")}</small><small className="partner-frequency">Grant source: {p.partnerAllowedServices?"Explicit":"Legacy default · review recommended"}</small></td>
               <td>
                 <div className="data-table-actions">
                   {p.partnerApprovalStatus==="PENDING"?<>
@@ -1151,7 +1155,7 @@ function AdminPartners(){
 
 function CreatePartnerForm({onCreated}:{onCreated:(record:{name:string;partnerId:string;email:string;phone:string;vehicle:string;approval:string;password:string})=>void}){
   const tenantScope=useTenantBranchChoice();
-  const [form,setForm]=useState({name:"",email:"",phone:"",photoUrl:"",vehicleType:"Bike",vehicleNumber:"",licenceNumber:"",aadhaarNumber:"",panNumber:"",bankAccountNumber:"",bankIfsc:"",bankAccountHolderName:"",deliveryPayoutPercent:"90",settlementFrequency:"WEEKLY" as "PER_ORDER"|"DAILY"|"WEEKLY",initialPassword:"",approveNow:true});
+  const [form,setForm]=useState({name:"",email:"",phone:"",photoUrl:"",vehicleType:"Bike",vehicleNumber:"",licenceNumber:"",aadhaarNumber:"",panNumber:"",bankAccountNumber:"",bankIfsc:"",bankAccountHolderName:"",partnerAllowedServices:partnerServiceOptions.map(([key])=>key),deliveryPayoutPercent:"90",settlementFrequency:"WEEKLY" as "PER_ORDER"|"DAILY"|"WEEKLY",initialPassword:"",approveNow:true});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
@@ -1160,6 +1164,7 @@ function CreatePartnerForm({onCreated}:{onCreated:(record:{name:string;partnerId
       const res=await adminApi<{partner:{id:string}}>("/partners",{method:"POST",body:JSON.stringify({
         name:form.name,email:form.email,phone:form.phone||undefined,photoUrl:form.photoUrl||null,
         vehicleType:form.vehicleType||null,vehicleNumber:form.vehicleNumber||null,licenceNumber:form.licenceNumber||null,
+        partnerAllowedServices:form.partnerAllowedServices,
         aadhaarNumber:form.aadhaarNumber,panNumber:form.panNumber||undefined,
         bankDetails:(form.bankAccountNumber||form.bankIfsc||form.bankAccountHolderName)?{accountNumber:form.bankAccountNumber,ifsc:form.bankIfsc,accountHolderName:form.bankAccountHolderName}:null,
         deliveryPayoutPercent:Number(form.deliveryPayoutPercent),settlementFrequency:form.settlementFrequency,
@@ -1181,6 +1186,7 @@ function CreatePartnerForm({onCreated}:{onCreated:(record:{name:string;partnerId
     <label>Driving licence number (optional)<input value={form.licenceNumber} onChange={(e)=>setForm({...form,licenceNumber:e.target.value})}/></label>
     <label>Vehicle type<input value={form.vehicleType} onChange={(e)=>setForm({...form,vehicleType:e.target.value})}/></label>
     <label>Vehicle number<input value={form.vehicleNumber} onChange={(e)=>setForm({...form,vehicleNumber:e.target.value})}/></label>
+    <fieldset className="auth-form" style={{border:"1px solid var(--border)",borderRadius:12,padding:12}}><legend>Authorized services</legend>{partnerServiceOptions.map(([key,label])=><label className="checkbox-label" key={key}><input type="checkbox" checked={form.partnerAllowedServices.includes(key)} onChange={(e)=>setForm({...form,partnerAllowedServices:e.target.checked?[...form.partnerAllowedServices,key]:form.partnerAllowedServices.filter((item)=>item!==key)})}/>{label}</label>)}</fieldset>
     <label>Partner share of delivery fee (%)<input required type="number" min="0" max="100" step="0.1" value={form.deliveryPayoutPercent} onChange={(e)=>setForm({...form,deliveryPayoutPercent:e.target.value})}/></label>
     <label>Settlement frequency<select value={form.settlementFrequency} onChange={(e)=>setForm({...form,settlementFrequency:e.target.value as typeof form.settlementFrequency})}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
     <p className="muted-note" style={{margin:"4px 0 -6px"}}>Bank account for delivery payouts</p>
@@ -1211,6 +1217,7 @@ function EditPartnerForm({partner,onSaved}:{partner:AdminPartnerRow;onSaved:()=>
     bankAccountHolderName:bank.accountHolderName||"",
     deliveryPayoutPercent:String(partner.deliveryPayoutPercent??90),
     settlementFrequency:partner.settlementFrequency??"WEEKLY" as "PER_ORDER"|"DAILY"|"WEEKLY",
+    partnerAllowedServices:partner.partnerAllowedServices??partnerServiceOptions.map(([key])=>key),
   });
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -1228,6 +1235,7 @@ function EditPartnerForm({partner,onSaved}:{partner:AdminPartnerRow;onSaved:()=>
         bankDetails:(form.bankAccountNumber||form.bankIfsc||form.bankAccountHolderName)?{accountNumber:form.bankAccountNumber,ifsc:form.bankIfsc,accountHolderName:form.bankAccountHolderName}:null,
         deliveryPayoutPercent:Number(form.deliveryPayoutPercent),
         settlementFrequency:form.settlementFrequency,
+        partnerAllowedServices:form.partnerAllowedServices,
       })});
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Could not save this delivery partner");}finally{setBusy(false);}
@@ -1241,6 +1249,7 @@ function EditPartnerForm({partner,onSaved}:{partner:AdminPartnerRow;onSaved:()=>
     <label>Driving licence number (optional)<input value={form.licenceNumber} onChange={(e)=>setForm({...form,licenceNumber:e.target.value})}/></label>
     <label>Vehicle type<input value={form.vehicleType} onChange={(e)=>setForm({...form,vehicleType:e.target.value})}/></label>
     <label>Vehicle number<input value={form.vehicleNumber} onChange={(e)=>setForm({...form,vehicleNumber:e.target.value})}/></label>
+    <fieldset className="auth-form" style={{border:"1px solid var(--border)",borderRadius:12,padding:12}}><legend>Authorized services</legend>{partnerServiceOptions.map(([key,label])=><label className="checkbox-label" key={key}><input type="checkbox" checked={form.partnerAllowedServices.includes(key)} onChange={(e)=>setForm({...form,partnerAllowedServices:e.target.checked?[...form.partnerAllowedServices,key]:form.partnerAllowedServices.filter((item)=>item!==key)})}/>{label}</label>)}</fieldset>
     <label>Partner share of delivery fee (%)<input required type="number" min="0" max="100" step="0.1" value={form.deliveryPayoutPercent} onChange={(e)=>setForm({...form,deliveryPayoutPercent:e.target.value})}/></label>
     <label>Settlement frequency<select value={form.settlementFrequency} onChange={(e)=>setForm({...form,settlementFrequency:e.target.value as typeof form.settlementFrequency})}><option value="PER_ORDER">Per order</option><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
     <p className="muted-note" style={{margin:"4px 0 -6px"}}>Bank account for delivery payouts</p>
