@@ -8,7 +8,9 @@
 //
 // Set GOOCART_API_URL to the deployed API origin in production.
 
-const DEFAULT_API = "http://localhost:3001";
+// Production backend. Local development can still override this with
+// GOOCART_API_URL=http://localhost:3001 in .env.local.
+const DEFAULT_API = "https://api.goocartindia.com";
 
 function apiBase(): string {
   const configured = process.env.GOOCART_API_URL?.trim();
