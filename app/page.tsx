@@ -13,7 +13,7 @@ type Service = "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" 
 type Product = { id:string; service:Service; vendor:string; name:string; description:string; image_url:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescription_required?:boolean; stock:number; rating:number; eta:string };
 type Order = { id:string; reference:string; service:Service; vendor:string; vendor_id:string; customer:string; customer_id:string; partner:string|null; partner_id:string|null; status:string; total:number; details:Record<string,unknown>; created_at:string; updated_at:string };
 type Offer = { id:string;vendor_id:string;vendor:string;title:string;code:string;discount_percent:number;min_order:number;active:number;created_at:string;updated_at:string };
-type PlatformUser = { id:string;email:string;name:string;role:string;status:string;mustChangePassword?:boolean;created_at?:string };
+type PlatformUser = { id:string;email:string;name:string;role:string;status:string;permissions?:string[];mustChangePassword?:boolean;created_at?:string };
 type PageMeta = { page:number; limit:number; total:number; hasMore:boolean };
 type Snapshot = { actor:PlatformUser; products:Product[]; orders:Order[]; offers:Offer[]; services:{service:Service;enabled:number}[]; pricing:{service:Service;base_fare:number;per_km:number;platform_fee:number}[]; settings:Record<string,string>; users:PlatformUser[]; auditLogs:Record<string,unknown>[]; pagination?:{orders:PageMeta;products:PageMeta} };
 type ApiResult = { success:boolean; data?:Snapshot; error?:{code?:string;message:string}; message?:string|null };
@@ -23,6 +23,20 @@ type SnapshotQuery = { ordersPage?:number; productsPage?:number };
 const adminNav:string[] = ["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Telecallers","Customers","Catalog","Combo Offers","Banners","Coupons","Promotional Notifications","Fresh365","Discounts & Pricing","Automation","Finance","Support","Reports","Settings"];
 const telecallerNav:string[] = ["Orders","Live Orders"];
 const allServices:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat","Bike Taxi","Parcel"];
+const pagePermission:Record<string,string|undefined> = {
+  Dashboard:"dashboard", "Live Orders":"orders", "Live Operations":"live_operations", Orders:"orders", Rides:"orders", Parcels:"orders",
+  Vendors:"vendors", "Delivery Partners":"delivery_partners", Telecallers:"admin_users", Customers:"customers", Catalog:"catalog", "Combo Offers":"catalog",
+  Banners:"banners", Coupons:"coupons", "Promotional Notifications":"banners", Fresh365:"fresh365", "Discounts & Pricing":"discounts", Finance:"finance", Support:"support", Reports:"reports", Settings:"settings",
+  Franchises:"franchises", "Franchise Applications":"franchises", "Subscription Plans":"franchises", "Platform Configuration":"franchises", "Franchise Branches":"franchises", "Tenant Settings":"settings",
+};
+function pagesForActor(actor:PlatformUser, candidate:string[]):string[]{
+  if (actor.role === "SUPER_ADMIN" || actor.role === "ADMIN") return candidate;
+  const permissions = new Set(actor.permissions ?? []);
+  return candidate.filter((page) => {
+    const required = pagePermission[page];
+    return required ? permissions.has(required) : false;
+  });
+}
 type CatalogCategoryRow={id:string;service?:Service;key:string;label:string;imageUrl?:unknown;image?:unknown;image_url?:unknown;icon?:unknown;photo?:unknown;images?:unknown;sortOrder:number;source?:"restaurant-cuisine"|"product"};
 function catalogServiceName(category:CatalogCategoryRow):Service{return (category.label?.trim()||category.key) as Service;}
 const API_IMAGE_ORIGIN="https://api.goocartindia.com";
@@ -136,24 +150,29 @@ function AuthGate({onAuthenticated}:{onAuthenticated:()=>void}){
   const [name,setName]=useState(""); const [email,setEmail]=useState(""); const [password,setPassword]=useState("");
   const [role,setRole]=useState("SUPER_ADMIN");
   const [busy,setBusy]=useState(false); const [error,setError]=useState("");
+  const roles=[
+    ["SUPER_ADMIN","Super Admin","Full platform control"],["FRANCHISE_ADMIN","Franchise Admin","Manage your franchise"],["BRANCH_ADMIN","Branch Admin","Run an assigned branch"],
+    ["OPERATIONS_ADMIN","Operations","Orders and dispatch"],["FINANCE_ADMIN","Finance","Pricing and settlements"],["MARKETING_ADMIN","Marketing","Offers and campaigns"],
+  ] as const;
+  const selectedRole=roles.find((item)=>item[0]===role)??roles[0];
 
   const submitPassword=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{const res=await fetch(isSignup?"/api/auth/signup":"/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(isSignup?{email,password,name}:{email,password,app:"admin",role})});const json=await res.json() as ApiResult;if(!json.success)throw new Error(json.error?.message||"Something went wrong");onAuthenticated();}
     catch(e){setError(e instanceof Error?e.message:"Something went wrong");}finally{setBusy(false);}};
 
   return <main className="auth-gate">
-    <Brand/>
-    <h1>{isSignup?"Create your account":"Sign in to Goocart Admin"}</h1>
-    <p className="auth-subtitle">The operations console for the Goocart platform. Customer, vendor and delivery partner accounts use the Goocart mobile apps instead.</p>
+    <section className="auth-showcase"><Brand/><div><small>GOOCART OPERATIONS CLOUD</small><h1>Run every service from one command centre.</h1><p>Franchises, branches, vendors, delivery and customer operations — connected in real time.</p></div><div className="auth-showcase-stats"><span><b>8</b><small>Services</small></span><span><b>24/7</b><small>Live visibility</small></span><span><b>Secure</b><small>Role access</small></span></div></section>
+    <section className="auth-card"><div className="auth-card-head"><span className="auth-kicker">{isSignup?"ACCOUNT SETUP":"WELCOME BACK"}</span><span className="auth-status"><i/> Secure sign in</span></div><h2>{isSignup?"Create your admin account":"Sign in to Goocart Admin"}</h2>
+    <p className="auth-subtitle">{isSignup?"Create an account to request access to the operations console.":"Your workspace opens according to the role and permissions assigned to your account."}</p>
+    {!isSignup&&<div className="auth-role-picker"><div className="auth-role-heading"><b>Choose your workspace</b><small>{selectedRole[2]}</small></div><div className="auth-role-grid">{roles.map((item)=><button type="button" key={item[0]} className={role===item[0]?"selected":""} onClick={()=>{setRole(item[0]);setError("");}}><span>{item[1][0]}</span><b>{item[1]}</b><small>{item[2]}</small></button>)}</div></div>}
     <form className="auth-form" onSubmit={(e)=>void submitPassword(e)}>
-      {isSignup&&<label>Full name<input required minLength={2} value={name} onChange={(e)=>setName(e.target.value)}/></label>}
-      <label>Email<input required type="email" value={email} onChange={(e)=>setEmail(e.target.value)}/></label>
-      {!isSignup&&<label>Admin role<select value={role} onChange={(e)=>setRole(e.target.value)}><option value="SUPER_ADMIN">Super Admin</option><option value="ADMIN">Admin</option><option value="OPERATIONS_ADMIN">Operations Admin</option><option value="FINANCE_ADMIN">Finance Admin</option><option value="SUPPORT_ADMIN">Support Admin</option><option value="MARKETING_ADMIN">Marketing Admin</option><option value="CITY_ADMIN">City Admin</option><option value="FRANCHISE_ADMIN">Franchise Admin</option><option value="BRANCH_ADMIN">Branch Admin</option></select><small className="muted-note">Your selected role must match the role assigned to this account.</small></label>}
+      {isSignup&&<label>Full name<input required minLength={2} value={name} onChange={(e)=>setName(e.target.value)} placeholder="Your name" autoComplete="name"/></label>}
+      <label>Work email<input required type="email" value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="you@company.com" autoComplete="email"/></label>
       <PasswordField label="Password" value={password} onChange={setPassword}/>
       {error&&<p className="auth-error">{error}</p>}
-      <button className="primary" disabled={busy}>{busy?"Please wait...":isSignup?"Create account":"Sign in"}</button>
+      <button className="primary auth-submit" disabled={busy}>{busy?"Checking access…":isSignup?"Create account":`Continue as ${selectedRole[1]}`}</button>
     </form>
-    <button className="auth-switch" onClick={()=>{setIsSignup(!isSignup);setError("");}}>{isSignup?"Already have an account? Sign in":"New to Goocart? Create an account"}</button>
+    <div className="auth-card-foot"><span>{isSignup?"Already have an account?":"Need an account?"}</span><button className="auth-switch" onClick={()=>{setIsSignup(!isSignup);setError("");}}>{isSignup?"Sign in":"Request access"}</button></div></section>
   </main>;
 }
 
@@ -220,7 +239,7 @@ function Pager({meta,onPage,busy}:{meta?:PageMeta;onPage:(page:number)=>void;bus
     <button className="secondary" disabled={busy||!meta.hasMore} onClick={()=>onPage(meta.page+1)}>Next</button>
   </div>;
 }
-function Admin({state,act,busy,setOrdersPage,reload}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void;reload:()=>void}){const [page,setPage]=useState("Dashboard");const orders=state.orders;const ordersMeta=state.pagination?.orders;const gmv=orders.reduce((s,x)=>s+x.total,0);const active=orders.filter((x)=>!terminalStatuses.includes(x.status));const rides=orders.filter((x)=>x.service==="Bike Taxi");const parcels=orders.filter((x)=>x.service==="Parcel");const orderCount=ordersMeta?.total??orders.length;const role=state.actor.role;const tenantNav=role==="SUPER_ADMIN"?["Franchises","Franchise Applications","Subscription Plans","Platform Configuration"]:role==="FRANCHISE_ADMIN"?["Franchise Branches","Tenant Settings"]:role==="BRANCH_ADMIN"?["Franchise Branches"]:[];const scopedNav=role==="SUPER_ADMIN"?adminNav:role==="FRANCHISE_ADMIN"?adminNav.filter((x)=>! ["Telecallers","Settings"].includes(x)):role==="BRANCH_ADMIN"?["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Customers","Catalog","Combo Offers","Support","Reports"]:adminNav;const nav=[...scopedNav,...tenantNav];return <AdminShell page={page} setPage={setPage} actor={state.actor} nav={nav} onLogout={()=>void logout()}>{page==="Dashboard"&&<><div className="overview"><span><small>Command center</small><h2>Operations at a glance.</h2></span><b>LIVE DATA</b></div><Kpis items={[[money(gmv),"Page GMV","This page"],[String(orderCount),"Total orders & jobs","All pages"],[String(active.length),"Active on page","Now"],[String(state.services.filter((x)=>x.enabled).length),"Enabled services",`of ${state.services.length}`]]}/>
+function Admin({state,act,busy,setOrdersPage,reload}:{state:Snapshot;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void;reload:()=>void}){const [page,setPage]=useState("Dashboard");const orders=state.orders;const ordersMeta=state.pagination?.orders;const gmv=orders.reduce((s,x)=>s+x.total,0);const active=orders.filter((x)=>!terminalStatuses.includes(x.status));const rides=orders.filter((x)=>x.service==="Bike Taxi");const parcels=orders.filter((x)=>x.service==="Parcel");const orderCount=ordersMeta?.total??orders.length;const role=state.actor.role;const tenantNav=role==="SUPER_ADMIN"?["Franchises","Franchise Applications","Subscription Plans","Platform Configuration"]:role==="FRANCHISE_ADMIN"?["Franchise Branches","Tenant Settings"]:role==="BRANCH_ADMIN"?["Franchise Branches"]:[];const scopedNav=role==="SUPER_ADMIN"?adminNav:role==="FRANCHISE_ADMIN"?adminNav.filter((x)=>!["Telecallers","Settings"].includes(x)):role==="BRANCH_ADMIN"?["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Customers","Catalog","Combo Offers","Support","Reports"]:adminNav;const nav=pagesForActor(state.actor,[...scopedNav,...tenantNav]);useEffect(()=>{if(!nav.includes(page))setPage(nav[0]??"Dashboard");},[nav,page]);if(!nav.length)return <main className="fatal"><Brand/><h1>No Admin access</h1><p>Your account has no page permissions. Ask a Super Admin to assign a role or permission.</p><button onClick={()=>void logout()}>Sign out</button></main>;return <AdminShell page={page} setPage={setPage} actor={state.actor} nav={nav} onLogout={()=>void logout()}>{page==="Dashboard"&&<><div className="overview"><span><small>Command center</small><h2>Operations at a glance.</h2></span><b>LIVE DATA</b></div><Kpis items={[[money(gmv),"Page GMV","This page"],[String(orderCount),"Total orders & jobs","All pages"],[String(active.length),"Active on page","Now"],[String(state.services.filter((x)=>x.enabled).length),"Enabled services",`of ${state.services.length}`]]}/>
 <section className="panel"><div><span><h2>Live operations</h2><small>Customer, vendor and partner activity</small></span></div><OrdersTable orders={active.slice(0,7)} act={act} busy={busy}/></section></>}{page==="Fresh365"&&<Fresh365Console role={role}/>} {page==="Live Orders"&&<AdminLiveOrders/>}{page==="Orders"&&<AdminOrdersPage orders={orders} ordersMeta={ordersMeta} act={act} busy={busy} setOrdersPage={setOrdersPage}/>}
 {page==="Live Operations"&&<WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Operations" copy="Monitor status and intervene when necessary."><OrdersTable orders={active} act={act} busy={busy}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Rides"&&<WorkspacePage eyebrow="RIDE ENGINE" title="Bike taxi" copy="Ride requests, driver assignments and completions."><ServiceOrdersTable orders={rides} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Parcels"&&<WorkspacePage eyebrow="PARCEL ENGINE" title="Parcel operations" copy="Pickup, transit and delivery verification."><ServiceOrdersTable orders={parcels} act={act} busy={busy} reload={reload}/><Pager meta={ordersMeta} onPage={setOrdersPage} busy={busy}/></WorkspacePage>}{page==="Catalog"&&<AdminCatalog act={act} busy={busy}/>} {page==="Combo Offers"&&<AdminComboOffers/>} {page==="Banners"&&<AdminBanners/>} {page==="Coupons"&&<AdminCouponsPage/>} {page==="Promotional Notifications"&&<PromotionalNotifications/>} {page==="Discounts & Pricing"&&<AdminDiscounts/>} {page==="Automation"&&<AdminAutomation/>} {page==="Settings"&&<AdminSettings state={state} act={act}/>} {page==="Finance"&&<AdminFinance/>} {page==="Vendors"&&<AdminVendors/>} {page==="Delivery Partners"&&<AdminPartners/>} {page==="Telecallers"&&<AdminTelecallers/>} {page==="Customers"&&<AdminCustomers/>} {page==="Support"&&<AdminSupport/>} {page==="Reports"&&<StatsPage title="Performance reports" stats={allServices.map((x)=>{const rows=orders.filter((o)=>o.service===x);return [x,`${rows.length} orders • ${money(rows.reduce((s,o)=>s+o.total,0))}`];})}/>} {tenantNav.includes(page)&&<FranchiseConsole mode={page} role={role}/>}</AdminShell>}
 
