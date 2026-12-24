@@ -277,6 +277,8 @@ button { cursor: pointer; }
   border-radius: 7px;
   font-size: 8px;
 }
+.panel button.primary { background:var(--o); border-color:var(--o); color:#fff; }
+.panel button.primary:hover:not(:disabled) { background:#d84d20; border-color:#d84d20; }
 
 /* ============================================================
    RESPONSIVE — WORKSPACE
@@ -835,6 +837,12 @@ button:disabled {
 .tenant-help { margin:5px 0 12px; }
 .tenant-row-actions { display:flex; gap:7px; }
 .tenant-row-actions .secondary { padding:8px 10px; }
+.tenant-row-static > button { flex:0 0 auto; min-width:86px; color:var(--ink); background:#fff; border:1px solid var(--line); }
+.plan-editor-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px; padding:12px 14px; border-radius:10px; background:#fff7f2; color:var(--ink); }
+.plan-editor-heading b { font-size:12px; }
+.fresh365-console .tenant-card-head > span { min-width:0; }
+.fresh365-console .tenant-card-head h2 { line-height:1.2; }
+@media(max-width:600px) { .tenant-card-head { align-items:stretch; flex-direction:column; } .tenant-row-actions { flex-wrap:wrap; } .tenant-row-static > button { min-width:72px; } }
 @media(max-width:900px) { .tenant-section-grid { grid-template-columns:1fr; } .tenant-overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:600px) { .tenant-intro,.tenant-detail-heading { align-items:flex-start; flex-direction:column; } .tenant-form-grid { grid-template-columns:1fr; } .tenant-field-wide { grid-column:auto; } .tenant-row { gap:7px; } .tenant-row-meta { display:none; } .tenant-card { padding:14px; } .tenant-overview-grid { gap:7px; } .tenant-overview-grid article { padding:12px; } }
 
