@@ -133,10 +133,11 @@ async function logout(){await fetch("/api/auth/logout",{method:"POST"});window.l
 function AuthGate({onAuthenticated}:{onAuthenticated:()=>void}){
   const [isSignup,setIsSignup]=useState(false);
   const [name,setName]=useState(""); const [email,setEmail]=useState(""); const [password,setPassword]=useState("");
+  const [role,setRole]=useState("SUPER_ADMIN");
   const [busy,setBusy]=useState(false); const [error,setError]=useState("");
 
   const submitPassword=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
-    try{const res=await fetch(isSignup?"/api/auth/signup":"/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(isSignup?{email,password,name}:{email,password})});const json=await res.json() as ApiResult;if(!json.success)throw new Error(json.error?.message||"Something went wrong");onAuthenticated();}
+    try{const res=await fetch(isSignup?"/api/auth/signup":"/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(isSignup?{email,password,name}:{email,password,app:"admin",role})});const json=await res.json() as ApiResult;if(!json.success)throw new Error(json.error?.message||"Something went wrong");onAuthenticated();}
     catch(e){setError(e instanceof Error?e.message:"Something went wrong");}finally{setBusy(false);}};
 
   return <main className="auth-gate">
@@ -146,6 +147,7 @@ function AuthGate({onAuthenticated}:{onAuthenticated:()=>void}){
     <form className="auth-form" onSubmit={(e)=>void submitPassword(e)}>
       {isSignup&&<label>Full name<input required minLength={2} value={name} onChange={(e)=>setName(e.target.value)}/></label>}
       <label>Email<input required type="email" value={email} onChange={(e)=>setEmail(e.target.value)}/></label>
+      {!isSignup&&<label>Admin role<select value={role} onChange={(e)=>setRole(e.target.value)}><option value="SUPER_ADMIN">Super Admin</option><option value="ADMIN">Admin</option><option value="OPERATIONS_ADMIN">Operations Admin</option><option value="FINANCE_ADMIN">Finance Admin</option><option value="SUPPORT_ADMIN">Support Admin</option><option value="MARKETING_ADMIN">Marketing Admin</option><option value="CITY_ADMIN">City Admin</option><option value="FRANCHISE_ADMIN">Franchise Admin</option><option value="BRANCH_ADMIN">Branch Admin</option></select><small className="muted-note">Your selected role must match the role assigned to this account.</small></label>}
       <PasswordField label="Password" value={password} onChange={setPassword}/>
       {error&&<p className="auth-error">{error}</p>}
       <button className="primary" disabled={busy}>{busy?"Please wait...":isSignup?"Create account":"Sign in"}</button>
