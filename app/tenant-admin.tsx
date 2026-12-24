@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BranchManagement, type ManagedBranch } from "../features/branches/branch-management";
+import { Fresh365Console } from "./fresh365";
 
 type Plan = { _id: string; code: string; name: string; active: boolean; services: string[]; features: string[]; maxBranches: number | null; maxVendors: number | null; billingInterval: string; price: number; currency: string };
 type Tenant = { tenantId: string; name: string; status: string; plan: string; planId?: string; subscriptionStatus?: string; subscriptionStartsAt?: string | null; subscriptionEndsAt?: string | null; services: string[]; location?: { city?: string; state?: string; country?: string; timezone?: string }; config?: Record<string, unknown>; configVersion?: number; createdAt?: string };
@@ -121,6 +122,7 @@ export function FranchiseConsole({ mode, role }: { mode: string; role: string })
     finally { setBusy(false); }
   };
 
+  if (mode === "Fresh365") return <Fresh365Console role={role} />;
   if (mode === "Subscription Plans") return <PlansScreen plans={plans} isSuper={isSuper} busy={busy} error={error || errorMessage} success={success} act={act} />;
   if (mode === "Platform Configuration") return <GlobalConfigScreen version={globalVersion} value={globalConfig} setValue={setGlobalConfig} error={errorMessage} success={success} busy={busy} onSave={() => act(async () => { const config = JSON.parse(globalConfig); const updated = await api<{ version: number; config: Record<string, unknown> }>("/global-config", { method: "PATCH", body: JSON.stringify({ version: globalVersion, config }) }); setGlobalVersion(updated.version); setGlobalConfig(JSON.stringify(updated.config, null, 2)); }, "Platform configuration saved and synchronized.", false)} />;
 
