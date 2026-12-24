@@ -20,6 +20,13 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return payload.data;
 }
 
+async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api/v1/admin${path}`, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
+  const payload = await response.json() as Envelope<T>;
+  if (!response.ok || !payload.success || !payload.data) throw new Error(payload.error?.message || "The request could not be completed.");
+  return payload.data;
+}
+
 function useTenantData() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -121,7 +128,7 @@ export function FranchiseConsole({ mode, role }: { mode: string; role: string })
   if (mode === "Franchises" || mode === "Franchise Applications") return <div className="workspace-page tenant-console">
     <div className="tenant-intro"><div><small>FRANCHISE NETWORK</small><h2>{mode === "Franchise Applications" ? "Franchise applications" : "Franchise management"}</h2><p>Create franchises, assign plans and track rollout readiness from one place.</p></div>{isSuper && <button className="primary" onClick={() => setShowCreate(!showCreate)}>{showCreate ? "Close setup" : "＋ New franchise"}</button>}</div>
     <Notice error={error || errorMessage} success={success} />
-    {showCreate && isSuper && <CreateFranchise plans={plans} busy={busy} onSubmit={(body) => act(async () => { const result = await api<{ tenant: Tenant }>("/", { method: "POST", body: JSON.stringify(body) }); selectTenant(result.tenant.tenantId); setShowCreate(false); }, "Franchise created with inherited platform defaults.")} />}
+    {showCreate && isSuper && <CreateFranchise plans={plans} busy={busy} onSubmit={(body) => act(async () => { const result = await adminApi<{ franchise: Tenant }>("/franchises/quick-setup", { method: "POST", body: JSON.stringify(body) }); selectTenant(result.franchise.tenantId); setShowCreate(false); }, "Franchise, first branch and Franchise Admin created.")} />}
     <Card title="Franchise directory" description={`${tenants.length} franchises · search, review status and continue onboarding`} action={<input className="tenant-search" placeholder="Search name, ID or city" value={query} onChange={(e) => setQuery(e.target.value)} />}>
       {loading ? <p className="tenant-muted">Loading franchise data…</p> : filtered.length === 0 ? <p className="tenant-muted">No franchises match this search.</p> : <div className="tenant-list">{filtered.map((tenant) => {
         const branchCount = selected?.tenantId === tenant.tenantId ? branches.length : null;
@@ -141,15 +148,22 @@ export function FranchiseConsole({ mode, role }: { mode: string; role: string })
 function CreateFranchise({ plans, busy, onSubmit }: { plans: Plan[]; busy: boolean; onSubmit: (body: Record<string, unknown>) => Promise<void> }) {
   const activePlans = plans.filter((plan) => plan.active);
   const [name, setName] = useState(""); const [tenantId, setTenantId] = useState(""); const [planId, setPlanId] = useState(""); const [services, setServices] = useState<string[]>([]); const [city, setCity] = useState(""); const [state, setState] = useState("");
+  const [branchName, setBranchName] = useState(""); const [address, setAddress] = useState(""); const [latitude, setLatitude] = useState(""); const [longitude, setLongitude] = useState(""); const [radiusKm, setRadiusKm] = useState("10");
+  const [adminName, setAdminName] = useState(""); const [adminEmail, setAdminEmail] = useState(""); const [temporaryPassword, setTemporaryPassword] = useState("");
   const chosenPlan = activePlans.find((plan) => plan._id === planId);
-  return <Card title="Step 1 · Create franchise" description="Create the franchise first. The next screen will guide you to provision its Franchise Admin."><form className="tenant-form-grid" onSubmit={(e) => { e.preventDefault(); void onSubmit({ tenantId, name, planId, services, location: { city, state, country: "India", timezone: "Asia/Kolkata" } }); }}>
+  return <Card title="Quick setup · Franchise, branch and admin" description="Create the complete first setup in one step. You can add more branches and administrators later."><form className="tenant-form-grid" onSubmit={(e) => { e.preventDefault(); void onSubmit({ franchise: { tenantId, name, city, state, planId, services }, branch: { name: branchName, city, address, latitude: Number(latitude), longitude: Number(longitude), radiusKm: Number(radiusKm) }, admin: { name: adminName, email: adminEmail, temporaryPassword } }); }}>
     <label>Franchise name<input required maxLength={120} value={name} onChange={(e) => { setName(e.target.value); if (!tenantId || tenantId === slug(name)) setTenantId(slug(e.target.value)); }}/></label>
     <label>Unique tenant ID<input required pattern="[a-z0-9][a-z0-9-]{1,48}[a-z0-9]" title="Use 3–50 lowercase letters, numbers or hyphens." value={tenantId} onChange={(e) => setTenantId(e.target.value.toLowerCase())}/></label>
     <label>Subscription plan<select required value={planId} onChange={(e) => { setPlanId(e.target.value); setServices(activePlans.find((p) => p._id === e.target.value)?.services ?? []); }}><option value="">Choose a plan</option>{activePlans.map((plan) => <option key={plan._id} value={plan._id}>{plan.name} · ₹{plan.price}/{plan.billingInterval.toLowerCase()}</option>)}</select></label>
     <label>City<input required maxLength={100} value={city} onChange={(e) => setCity(e.target.value)}/></label><label>State<input value={state} onChange={(e) => setState(e.target.value)}/></label>
     <div className="tenant-field-wide"><b>Enabled services</b><ServicePicker value={services} allowed={chosenPlan?.services ?? []} onChange={setServices}/></div>
-    <p className="tenant-help tenant-field-wide">After creation, provision a Franchise Admin for this franchise. Branch setup and franchise configuration can follow.</p>
-    <button className="primary tenant-field-wide" disabled={busy || !activePlans.length || !planId || !services.length}>{busy ? "Creating…" : "Create franchise"}</button>
+    <h3 className="tenant-field-wide">First branch</h3>
+    <label>Branch name<input required value={branchName} onChange={(e) => setBranchName(e.target.value)}/></label><label>Address<input required value={address} onChange={(e) => setAddress(e.target.value)}/></label>
+    <label>Latitude<input required type="number" step="any" min="-90" max="90" value={latitude} onChange={(e) => setLatitude(e.target.value)} placeholder="17.1234"/></label><label>Longitude<input required type="number" step="any" min="-180" max="180" value={longitude} onChange={(e) => setLongitude(e.target.value)} placeholder="81.2345"/></label><label>Coverage radius (km)<input required type="number" min="0.1" max="500" step="0.1" value={radiusKm} onChange={(e) => setRadiusKm(e.target.value)}/></label>
+    <h3 className="tenant-field-wide">Franchise Admin login</h3>
+    <label>Admin name<input required value={adminName} onChange={(e) => setAdminName(e.target.value)}/></label><label>Admin email<input required type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)}/></label><label>Temporary password<input required minLength={12} type="password" value={temporaryPassword} onChange={(e) => setTemporaryPassword(e.target.value)}/></label>
+    <p className="tenant-help tenant-field-wide">The admin must change this temporary password at first login. Save the credentials securely.</p>
+    <button className="primary tenant-field-wide" disabled={busy || !activePlans.length || !planId || !services.length}>{busy ? "Creating setup…" : "Create franchise setup"}</button>
     {!activePlans.length && <p className="auth-error tenant-field-wide">Create an active subscription plan before onboarding a franchise.</p>}
   </form></Card>;
 }
