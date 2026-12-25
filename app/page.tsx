@@ -46,7 +46,7 @@ function DatabaseImage({value,alt="",className,fallback=""}:{value:unknown;alt?:
 const money = (value:number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 const label = (value:string) => value.replaceAll("_"," ").toLowerCase().replace(/\b\w/g,(x)=>x.toUpperCase());
 const terminalStatuses=["DELIVERED","COMPLETED","CANCELLED_BY_ADMIN","VENDOR_REJECTED"];
-type CatalogProduct = { id:string; service:Service; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; basePrice?:number; mrp:number|null; unit:string|null; variants?:{key:string;name:string;unit?:string;price:number}[]; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
+type CatalogProduct = { id:string; service:Service; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; basePrice?:number; mrp:number|null; unit:string|null; variants?:{key:string;name:string;unit?:string;price:number}[]; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string; tenantId?:string|null; branchId?:string|null };
 
 function detail(order:Order,key:string,fallback="—"){const value=order.details[key];return typeof value==="string"||typeof value==="number"?String(value):fallback;}
 function orderSummary(order:Order){const items=Array.isArray(order.details.items)?order.details.items as {name?:string;qty?:number}[]:[];if(items.length)return items.map((x)=>`${x.qty||1}× ${x.name||"Item"}`).join(", ");return order.service==="Parcel"?detail(order,"packageType","Parcel"): `${detail(order,"distance","4.2")} km trip`;}
@@ -448,11 +448,13 @@ function CreateProductForm({defaults,services,categories,onCreated,onCancel}:{de
   });
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const tenantScope=useTenantBranchChoice();
   const [subs,setSubs]=useState<CatalogCategoryRow[]>(categories);const [subcategoryError,setSubcategoryError]=useState("");
   useEffect(()=>{let cancelled=false;void adminApi<{categories:CatalogCategoryRow[]}>(`/product-categories?service=${encodeURIComponent(form.service)}`).then((result)=>{if(!cancelled){setSubs(result.categories);setSubcategoryError("");}}).catch((error)=>{if(!cancelled){setSubs([]);setSubcategoryError(error instanceof Error?error.message:"Could not load subcategories from the backend.");}});return()=>{cancelled=true;};},[form.service]);
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
-      await adminApi("/products",{method:"POST",body:JSON.stringify({service:form.service,name:form.name,description:form.description,imageUrl:form.imageUrl,basePrice:Number(form.price),stock:Number(form.stock),mrp:form.mrp?Number(form.mrp):null,unit:form.unit||undefined,variants:form.variants.map((v)=>({...v,price:Number(v.price)})),category:form.category||undefined,prescriptionRequired:form.prescriptionRequired})});
+      if(!tenantScope.ready)throw new Error(tenantScope.error||"Choose an active franchise branch before creating this product.");
+      await adminApi("/products",{method:"POST",body:JSON.stringify({service:form.service,name:form.name,description:form.description,imageUrl:form.imageUrl,basePrice:Number(form.price),stock:Number(form.stock),mrp:form.mrp?Number(form.mrp):null,unit:form.unit||undefined,variants:form.variants.map((v)=>({...v,price:Number(v.price)})),category:form.category||undefined,prescriptionRequired:form.prescriptionRequired,...tenantScope.body})});
       onCreated();
     }catch(e){setError(e instanceof Error?e.message:"Could not create this product");}finally{setBusy(false);}
   };
@@ -469,6 +471,7 @@ function CreateProductForm({defaults,services,categories,onCreated,onCancel}:{de
         {subs.map((item)=><option key={item.id} value={item.key}>{item.label}</option>)}
       </select>
     </label>}
+    {tenantScope.field}
     <ImageUploadField label="Product photo" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
     <label>Product name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
     <label>Description (optional)<input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})}/></label>
@@ -501,9 +504,11 @@ function EditProductForm({product,categories,onSaved,onCancel}:{product:CatalogP
   });
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const tenantScope=useTenantBranchChoice(product.tenantId??"",product.branchId??"");
   const subs=categories;
   const save=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try{
+      if(!tenantScope.ready)throw new Error(tenantScope.error||"Choose an active franchise branch before saving this product.");
       await adminApi(`/products/${product.id}`,{method:"PATCH",body:JSON.stringify({
         name:form.name,
         description:form.description,
@@ -515,6 +520,7 @@ function EditProductForm({product,categories,onSaved,onCancel}:{product:CatalogP
         variants:form.variants.map((v)=>({...v,price:Number(v.price)})),
         category:form.category,
         prescriptionRequired:form.prescriptionRequired,
+        ...tenantScope.body,
       })});
       onSaved();
     }catch(e){setError(e instanceof Error?e.message:"Could not update this product");}finally{setBusy(false);}
@@ -527,6 +533,7 @@ function EditProductForm({product,categories,onSaved,onCancel}:{product:CatalogP
         {subs.map((item)=><option key={item.id} value={item.key}>{item.label}</option>)}
       </select>
     </label>}
+    {tenantScope.field}
     <ImageUploadField label="Product photo" value={form.imageUrl} onChange={(imageUrl)=>setForm({...form,imageUrl})}/>
     <label>Product name<input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>
     <label>Description (optional)<input value={form.description} onChange={(e)=>setForm({...form,description:e.target.value})}/></label>
@@ -644,13 +651,13 @@ async function loadCatalogSubcategories(service:Service):Promise<CatalogCategory
 
 type TenantBranchChoice={_id:string;name:string;status:string};
 type TenantChoice={tenantId:string;name:string};
-function useTenantBranchChoice(){
+function useTenantBranchChoice(initialTenantId="",initialBranchId=""){
   const [tenants,setTenants]=useState<TenantChoice[]>([]);const [branches,setBranches]=useState<TenantBranchChoice[]>([]);const [tenantId,setTenantId]=useState("");const [branchId,setBranchId]=useState("");const [loaded,setLoaded]=useState(false);const [error,setError]=useState("");
-  useEffect(()=>{let cancelled=false;void fetch("/api/v1/tenants",{headers:{"content-type":"application/json"}}).then(async(res)=>{const payload=await res.json() as {success:boolean;data?:{tenants:TenantChoice[]};error?:{message?:string}};if(!res.ok||!payload.success)throw new Error(payload.error?.message||"Could not load franchise branches.");if(cancelled)return;const rows=payload.data?.tenants??[];setTenants(rows);if(rows.length===1)setTenantId(rows[0].tenantId);setLoaded(true);}).catch((e)=>{if(!cancelled){setError(e instanceof Error?e.message:"Could not load franchise branches.");setLoaded(true);}});return()=>{cancelled=true;};},[]);
+  useEffect(()=>{let cancelled=false;void fetch("/api/v1/tenants",{headers:{"content-type":"application/json"}}).then(async(res)=>{const payload=await res.json() as {success:boolean;data?:{tenants:TenantChoice[]};error?:{message?:string}};if(!res.ok||!payload.success)throw new Error(payload.error?.message||"Could not load franchise branches.");if(cancelled)return;const rows=payload.data?.tenants??[];setTenants(rows);const selected=initialTenantId&&rows.some((x)=>x.tenantId===initialTenantId)?initialTenantId:rows.length===1?rows[0].tenantId:"";setTenantId(selected);if(selected&&initialBranchId)setBranchId(initialBranchId);setLoaded(true);}).catch((e)=>{if(!cancelled){setError(e instanceof Error?e.message:"Could not load franchise branches.");setLoaded(true);}});return()=>{cancelled=true;};},[initialTenantId,initialBranchId]);
   useEffect(()=>{let cancelled=false;const reset=setTimeout(()=>{setError("");if(!tenantId){setBranches([]);setBranchId("");}else setBranchId("");},0);if(!tenantId)return()=>{cancelled=true;clearTimeout(reset);};void fetch(`/api/v1/tenants/${encodeURIComponent(tenantId)}`,{headers:{"content-type":"application/json"}}).then(async(res)=>{const payload=await res.json() as {success:boolean;data?:{branches:TenantBranchChoice[]};error?:{message?:string}};if(!res.ok||!payload.success)throw new Error(payload.error?.message||"Could not load active branches.");if(!cancelled)setBranches((payload.data?.branches??[]).filter((x)=>x.status==="ACTIVE"));}).catch((e)=>{if(!cancelled)setError(e instanceof Error?e.message:"Could not load active branches.");});return()=>{cancelled=true;clearTimeout(reset);};},[tenantId]);
   const body=tenants.length&&tenantId&&branchId?{tenantId,branchId}:{};
-  const field=loaded&&tenants.length>0?<div className="tenant-scope-fields"><label>Franchise<select value={tenantId} onChange={(e)=>setTenantId(e.target.value)}>{tenants.length>1&&<option value="">Platform-wide (no franchise)</option>}{tenants.map((x)=><option key={x.tenantId} value={x.tenantId}>{x.name}</option>)}</select></label>{tenantId&&<label>Branch<select required value={branchId} onChange={(e)=>setBranchId(e.target.value)}><option value="">Choose an active branch</option>{branches.map((x)=><option key={x._id} value={x._id}>{x.name}</option>)}</select></label>}<small>{error||"Select a franchise branch to assign this record; platform admins may leave it platform-wide."}</small></div>:null;
-  return {body,field,ready:loaded&&!error&&(!tenants.length||!tenantId||Boolean(branchId)),error};
+  const field=loaded&&tenants.length>0?<div className="tenant-scope-fields"><label>Franchise<select required value={tenantId} onChange={(e)=>{setTenantId(e.target.value);setBranchId("");}}><option value="">Choose a franchise</option>{tenants.map((x)=><option key={x.tenantId} value={x.tenantId}>{x.name}</option>)}</select></label>{tenantId&&<label>Branch<select required value={branchId} onChange={(e)=>setBranchId(e.target.value)}><option value="">Choose an active branch</option>{branches.map((x)=><option key={x._id} value={x._id}>{x.name}</option>)}</select></label>}<small>{error||"Select the franchise and active branch that owns this record."}</small></div>:null;
+  return {body,field,ready:loaded&&!error&&(!tenants.length||Boolean(tenantId&&branchId)),error};
 }
 
 /** Multipart upload for banner images — do not set JSON content-type. */
