@@ -4,6 +4,8 @@ import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 
 type Actor = { name: string; role: string };
+type TenantChoice = { tenantId: string; name: string; status?: string };
+type BranchChoice = { _id: string; name: string; status?: string };
 type NavigationSection = { label: string; items: string[] };
 type Props = { page: string; setPage: (page: string) => void; actor: Actor; nav: string[]; eyebrow?: string; onLogout: () => void; children: React.ReactNode };
 
@@ -45,6 +47,69 @@ function usePageHistory(page: string, setPage: (page: string) => void, allowedPa
   }, [setPage]);
 }
 
+function AdminScopeBar() {
+  const [tenants, setTenants] = useState<TenantChoice[]>([]);
+  const [branches, setBranches] = useState<BranchChoice[]>([]);
+  const [tenantId, setTenantId] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const writeScope = (nextTenant: string, nextBranch: string) => {
+    setTenantId(nextTenant);
+    setBranchId(nextBranch);
+    window.localStorage.setItem("goocart-admin-scope", JSON.stringify({ tenantId: nextTenant, branchId: nextBranch }));
+    const url = new URL(window.location.href);
+    if (nextTenant) url.searchParams.set("tenantId", nextTenant); else url.searchParams.delete("tenantId");
+    if (nextBranch) url.searchParams.set("branchId", nextBranch); else url.searchParams.delete("branchId");
+    window.history.replaceState({}, "", url);
+    window.dispatchEvent(new CustomEvent("goocart-admin-scope-change", { detail: { tenantId: nextTenant, branchId: nextBranch } }));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const url = new URL(window.location.href);
+    let saved: { tenantId?: string; branchId?: string } = {};
+    try { saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}"); } catch { saved = {}; }
+    const initialTenant = url.searchParams.get("tenantId") || saved.tenantId || "";
+    const initialBranch = url.searchParams.get("branchId") || saved.branchId || "";
+    void fetch("/api/v1/tenants", { cache: "no-store" }).then(async (response) => {
+      const payload = await response.json() as { success?: boolean; data?: { tenants?: TenantChoice[] }; error?: { message?: string } };
+      if (!response.ok || !payload.success) throw new Error(payload.error?.message || "Could not load franchises.");
+      if (cancelled) return;
+      const rows = payload.data?.tenants || [];
+      const selected = rows.some((row) => row.tenantId === initialTenant) ? initialTenant : rows.length === 1 ? rows[0].tenantId : "";
+      setTenants(rows);
+      setTenantId(selected);
+      if (selected && initialBranch) setBranchId(initialBranch);
+      setLoading(false);
+    }).catch((reason) => {
+      if (!cancelled) { setError(reason instanceof Error ? reason.message : "Could not load franchise scope."); setLoading(false); }
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!tenantId) { setBranches([]); return; }
+    let cancelled = false;
+    void fetch(`/api/v1/tenants/${encodeURIComponent(tenantId)}`, { cache: "no-store" }).then(async (response) => {
+      const payload = await response.json() as { success?: boolean; data?: { branches?: BranchChoice[] }; error?: { message?: string } };
+      if (!response.ok || !payload.success) throw new Error(payload.error?.message || "Could not load branches.");
+      if (!cancelled) setBranches((payload.data?.branches || []).filter((branch) => branch.status === "ACTIVE"));
+    }).catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Could not load branches."); });
+    return () => { cancelled = true; };
+  }, [tenantId]);
+
+  if (loading || error || !tenants.length) return error ? <div className="scope-bar scope-bar-error">{error}</div> : null;
+  return <div className="scope-bar" aria-label="Current franchise and branch scope">
+    <span className="scope-bar-label">WORKING SCOPE</span>
+    <label>Franchise<select value={tenantId} onChange={(event) => writeScope(event.target.value, "")}><option value="">Choose franchise</option>{tenants.map((tenant) => <option key={tenant.tenantId} value={tenant.tenantId}>{tenant.name}</option>)}</select></label>
+    <label>Branch<select value={branchId} disabled={!tenantId} onChange={(event) => writeScope(tenantId, event.target.value)}><option value="">{tenantId ? "Choose active branch" : "Choose franchise first"}</option>{branches.map((branch) => <option key={branch._id} value={branch._id}>{branch.name}</option>)}</select></label>
+    <button type="button" className="scope-clear" onClick={() => writeScope("", "")}>Clear</button>
+    <small>{branchId ? "Changes are scoped to this branch." : "Select a branch before creating or editing records."}</small>
+  </div>;
+}
+
 export function AdminShell({ page, setPage, actor, nav, eyebrow = "ADMIN PORTAL", onLogout, children }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -74,6 +139,6 @@ export function AdminShell({ page, setPage, actor, nav, eyebrow = "ADMIN PORTAL"
       <div className="profile"><b>{actor.name.slice(0, 2).toUpperCase()}</b><span>{actor.name}<small>{actor.role.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</small></span></div>
     </aside>
     <button type="button" className="mobile-nav-scrim" onClick={() => setMobileOpen(false)} aria-label="Close navigation" tabIndex={mobileOpen ? 0 : -1} />
-    <main><header><button type="button" className="mobile-menu-toggle" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen((open) => !open)}>☰</button><span className="topbar-breadcrumbs"><small>ADMIN PORTAL</small><b aria-hidden="true">/</b><h1>{page}</h1></span><div className="topbar-user"><span className="topbar-identity">{actor.name}<small>{actor.role.replaceAll("_", " ").toLowerCase()}</small></span><button className="signout-link" onClick={onLogout}>Sign out</button></div></header><div className="workspace-content">{children}</div></main>
+    <main><header><button type="button" className="mobile-menu-toggle" aria-label="Open navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen((open) => !open)}>☰</button><span className="topbar-breadcrumbs"><small>ADMIN PORTAL</small><b aria-hidden="true">/</b><h1>{page}</h1></span><div className="topbar-user"><span className="topbar-identity">{actor.name}<small>{actor.role.replaceAll("_", " ").toLowerCase()}</small></span><button className="signout-link" onClick={onLogout}>Sign out</button></div></header><div className="workspace-content"><AdminScopeBar />{children}</div></main>
   </div>;
 }
