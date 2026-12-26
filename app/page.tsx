@@ -20,6 +20,16 @@ type ApiResult = { success:boolean; data?:Snapshot; error?:{code?:string;message
 type ErrorState = { code:string; message:string };
 type SnapshotQuery = { ordersPage?:number; productsPage?:number };
 
+async function readApiJson<T>(response:Response):Promise<T>{
+  const contentType=response.headers.get("content-type")||"";
+  const raw=await response.text();
+  if(!contentType.toLowerCase().includes("application/json")){
+    if(response.status>=500)throw new Error("The Goocart backend is temporarily unavailable. Please retry in a moment.");
+    throw new Error(`The server returned an unexpected response (${response.status}).`);
+  }
+  try{return JSON.parse(raw) as T;}catch{throw new Error("The server returned invalid JSON. Please retry.");}
+}
+
 const adminNav:string[] = ["Dashboard","Live Orders","Live Operations","Orders","Rides","Parcels","Vendors","Delivery Partners","Telecallers","Customers","Catalog","Combo Offers","Banners","Coupons","Promotional Notifications","Fresh365","Discounts & Pricing","Automation","Finance","Support","Reports","Settings"];
 const telecallerNav:string[] = ["Orders","Live Orders"];
 const allServices:Service[] = ["Food","Grocery","Vegetables","Mart","Medicine","Meat","Bike Taxi","Parcel"];
@@ -119,7 +129,7 @@ function useGoocart(){
         productsLimit:"40",
       });
       const res=await fetch(`/api/goocart?${params}`,{cache:"no-store"});
-      const json=await res.json() as ApiResult;
+      const json=await readApiJson<ApiResult>(res);
       if(!json.success||!json.data){
         const code=json.error?.code||"UNKNOWN";
         if(code==="AUTH_REQUIRED") canPoll.current=false;
@@ -139,7 +149,7 @@ function useGoocart(){
   const setOrdersPage = useCallback((page:number)=>{ setPages((p)=>({...p,ordersPage:page})); void load(false,{ordersPage:page}); },[load]);
   const setProductsPage = useCallback((page:number)=>{ setPages((p)=>({...p,productsPage:page})); void load(false,{productsPage:page}); },[load]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);const timer=setInterval(()=>{if(canPoll.current)void load(true);},10_000);return()=>{clearTimeout(initial);clearInterval(timer);};},[load]);
-  const act=useCallback(async(body:Record<string,unknown>)=>{try{setBusy(true);const res=await fetch("/api/goocart",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const json=await res.json() as ApiResult;if(!json.success||!json.data)throw new Error(json.error?.message||"Action failed");setState(json.data);setToast(json.message||"Updated");setTimeout(()=>setToast(""),2800);return true;}catch(e){setToast(e instanceof Error?e.message:"Action failed");setTimeout(()=>setToast(""),3500);return false;}finally{setBusy(false);}},[]);
+  const act=useCallback(async(body:Record<string,unknown>)=>{try{setBusy(true);const res=await fetch("/api/goocart",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const json=await readApiJson<ApiResult>(res);if(!json.success||!json.data)throw new Error(json.error?.message||"Action failed");setState(json.data);setToast(json.message||"Updated");setTimeout(()=>setToast(""),2800);return true;}catch(e){setToast(e instanceof Error?e.message:"Action failed");setTimeout(()=>setToast(""),3500);return false;}finally{setBusy(false);}},[]);
   return {state,busy,toast,error,act,retry:load,pages,setOrdersPage,setProductsPage};
 }
 
@@ -157,7 +167,7 @@ function AuthGate({onAuthenticated}:{onAuthenticated:()=>void}){
   const selectedRole=roles.find((item)=>item[0]===role)??roles[0];
 
   const submitPassword=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
-    try{const res=await fetch(isSignup?"/api/auth/signup":"/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(isSignup?{email,password,name}:{email,password,app:"admin",role})});const json=await res.json() as ApiResult;if(!json.success)throw new Error(json.error?.message||"Something went wrong");onAuthenticated();}
+    try{const res=await fetch(isSignup?"/api/auth/signup":"/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(isSignup?{email,password,name}:{email,password,app:"admin",role})});const json=await readApiJson<ApiResult>(res);if(!json.success)throw new Error(json.error?.message||"Something went wrong");onAuthenticated();}
     catch(e){setError(e instanceof Error?e.message:"Something went wrong");}finally{setBusy(false);}};
 
   return <main className="auth-gate">
