@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { requestJson } from "../features/api-client";
 
-type Envelope<T> = { success: boolean; data?: T; error?: { message?: string }; message?: string | null };
 type Tenant = { tenantId: string; name: string; status: string; location?: { city?: string } };
 type Plan = { _id: string; code: string; package: "DUO" | "FAMILY" | "PLUS" | "GRAND"; tier: "GOLD" | "PLATINUM"; memberLimit: number; pricePaise: number; validityDays: number; version: number; lifecycle: string; active: boolean; benefits?: Record<string, unknown> };
 type Rule = { _id: string; branchId: string; planVersionId: string; productId: string; package: string; tier: string; quantityGrams: number; complimentary: boolean; active: boolean };
@@ -13,22 +13,17 @@ type Delivery = { _id: string; subscriptionId: string; customerId: string; branc
 type Slot = { _id: string; branchId: string; key: string; startTime: string; endTime: string; capacity: number; active: boolean };
 
 async function freshApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1/fresh365${path}`, { ...init, cache: "no-store", headers: { "content-type": "application/json", ...init?.headers } });
-  const payload = await response.json() as Envelope<T>;
-  if (!response.ok || !payload.success || !payload.data) throw new Error(payload.error?.message || "Fresh365 request failed.");
-  return payload.data;
+  return requestJson<T>(`/api/v1/fresh365${path}`, init);
 }
 
 async function tenantsApi<T>(path: string): Promise<T> {
-  const response = await fetch(`/api/v1/tenants${path}`, { cache: "no-store" });
-  const payload = await response.json() as Envelope<T>;
-  if (!response.ok || !payload.success || !payload.data) throw new Error(payload.error?.message || "Could not load franchise scope.");
-  return payload.data;
+  return requestJson<T>(`/api/v1/tenants${path}`);
 }
 
 const money = (paise: number) => `₹${(Number(paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 export function Fresh365Console({ role }: { role: string }) {
+  void role;
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantId, setTenantId] = useState("");
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -43,7 +38,6 @@ export function Fresh365Console({ role }: { role: string }) {
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
   const [planForm, setPlanForm] = useState({ code: "GOLD-DUO", tier: "GOLD", package: "DUO", memberLimit: "2", price: "999", validityDays: "28" });
-  const isSuper = role === "SUPER_ADMIN";
 
   const scope = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : "";
   const load = useCallback(async () => {
@@ -64,7 +58,7 @@ export function Fresh365Console({ role }: { role: string }) {
   }, [tenantId, scope]);
 
   useEffect(() => { void tenantsApi<{ tenants: Tenant[] }>("/").then((data) => { setTenants(data.tenants); setTenantId((current) => current || data.tenants[0]?.tenantId || ""); }).catch((e) => setError(e instanceof Error ? e.message : "Could not load franchises.")); }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
   const run = async (action: () => Promise<unknown>, message: string) => { setBusy(true); setError(""); setNotice(""); try { await action(); setNotice(message); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Action failed."); } finally { setBusy(false); } };
   const seed = () => run(() => freshApi(`/admin/plans/seed-defaults`, { method: "POST", body: JSON.stringify({ tenantId }) }), "Default Fresh365 plans created as drafts.");
@@ -73,8 +67,6 @@ export function Fresh365Console({ role }: { role: string }) {
     await freshApi(editingPlan ? `/admin/plans/${encodeURIComponent(editingPlan._id)}` : "/admin/plans", { method: editingPlan ? "PATCH" : "POST", body: JSON.stringify(body) });
     setShowPlanForm(false); setEditingPlan(null);
   }, editingPlan ? "Fresh365 draft updated." : "Fresh365 plan draft created.");
-  // Backward-compatible alias for the existing form submit handler.
-  const createPlan = savePlan;
   const editPlan = (plan: Plan) => { setEditingPlan(plan); setShowPlanForm(true); setPlanForm({ code: plan.code, tier: plan.tier, package: plan.package, memberLimit: String(plan.memberLimit), price: String(plan.pricePaise / 100), validityDays: String(plan.validityDays) }); };
   const publish = (plan: Plan) => run(() => freshApi(`/admin/plans/${encodeURIComponent(plan._id)}/publish${scope}`, { method: "POST", body: JSON.stringify({ tenantId }) }), `Plan ${plan.code} v${plan.version} published.`);
   const selectedTenant = useMemo(() => tenants.find((item) => item.tenantId === tenantId), [tenants, tenantId]);

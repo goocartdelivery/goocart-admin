@@ -90,21 +90,40 @@ function AdminScopeBar() {
   }, []);
 
   useEffect(() => {
-    if (!tenantId) { setBranches([]); return; }
+    if (!tenantId) return;
     let cancelled = false;
+    const reset = window.setTimeout(() => { setBranches([]); setError(""); }, 0);
     void fetch(`/api/v1/tenants/${encodeURIComponent(tenantId)}`, { cache: "no-store" }).then(async (response) => {
       const payload = await response.json() as { success?: boolean; data?: { branches?: BranchChoice[] }; error?: { message?: string } };
       if (!response.ok || !payload.success) throw new Error(payload.error?.message || "Could not load branches.");
-      if (!cancelled) setBranches((payload.data?.branches || []).filter((branch) => branch.status === "ACTIVE"));
+      if (!cancelled) {
+        const activeBranches = (payload.data?.branches || []).filter((branch) => branch.status === "ACTIVE");
+        setBranches(activeBranches);
+        // A branch from a previous tenant must never remain selected. This is
+        // both a UX fix and a guard against sending stale scope to mutations.
+        setBranchId((current) => {
+          const valid = activeBranches.some((branch) => branch._id === current);
+          if (!valid && current) {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.delete("branchId");
+            window.history.replaceState({}, "", nextUrl);
+            try {
+              const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}");
+              window.localStorage.setItem("goocart-admin-scope", JSON.stringify({ ...saved, tenantId, branchId: "" }));
+            } catch { /* Ignore unavailable local storage; state is still cleared. */ }
+          }
+          return valid ? current : "";
+        });
+      }
     }).catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Could not load branches."); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; window.clearTimeout(reset); };
   }, [tenantId]);
 
   if (loading || error || !tenants.length) return error ? <div className="scope-bar scope-bar-error">{error}</div> : null;
   return <div className="scope-bar" aria-label="Current franchise and branch scope">
     <span className="scope-bar-label">WORKING SCOPE</span>
     <label>Franchise<select value={tenantId} onChange={(event) => writeScope(event.target.value, "")}><option value="">Choose franchise</option>{tenants.map((tenant) => <option key={tenant.tenantId} value={tenant.tenantId}>{tenant.name}</option>)}</select></label>
-    <label>Branch<select value={branchId} disabled={!tenantId} onChange={(event) => writeScope(tenantId, event.target.value)}><option value="">{tenantId ? "Choose active branch" : "Choose franchise first"}</option>{branches.map((branch) => <option key={branch._id} value={branch._id}>{branch.name}</option>)}</select></label>
+    <label>Branch<select value={branchId} disabled={!tenantId} onChange={(event) => writeScope(tenantId, event.target.value)}><option value="">{tenantId ? "Choose active branch" : "Choose franchise first"}</option>{(tenantId ? branches : []).map((branch) => <option key={branch._id} value={branch._id}>{branch.name}</option>)}</select></label>
     <button type="button" className="scope-clear" onClick={() => writeScope("", "")}>Clear</button>
     <small>{branchId ? "Changes are scoped to this branch." : "Select a branch before creating or editing records."}</small>
   </div>;

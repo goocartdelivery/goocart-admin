@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 // those same files). Local `next dev` keeps the /api proxy route; static
 // export cannot include route handlers.
 const staticExport = process.env.STATIC_EXPORT === "1";
+const buildDirectory = process.env.NEXT_DIST_DIR?.trim() || ".next";
 
 const nextConfig: NextConfig = {
   ...(staticExport
@@ -15,6 +16,9 @@ const nextConfig: NextConfig = {
     : {}),
   // next/image optimizer is unavailable on S3 static hosting.
   images: { unoptimized: true },
+  // CI and Windows QA can use an isolated directory when another Next
+  // process still owns files in the default .next directory.
+  distDir: buildDirectory,
   trailingSlash: true,
 };
 

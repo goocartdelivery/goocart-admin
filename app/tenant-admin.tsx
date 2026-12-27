@@ -3,29 +3,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { BranchManagement, type ManagedBranch } from "../features/branches/branch-management";
 import { Fresh365Console } from "./fresh365";
+import { requestJson } from "../features/api-client";
 
 type Plan = { _id: string; code: string; name: string; active: boolean; services: string[]; features: string[]; maxBranches: number | null; maxVendors: number | null; billingInterval: string; price: number; currency: string };
 type Tenant = { tenantId: string; name: string; status: string; plan: string; planId?: string; subscriptionStatus?: string; subscriptionStartsAt?: string | null; subscriptionEndsAt?: string | null; services: string[]; location?: { city?: string; state?: string; country?: string; timezone?: string }; config?: Record<string, unknown>; configVersion?: number; createdAt?: string };
 type Branch = ManagedBranch;
 type TenantAdmin = { id: string; name: string; email: string; role: string; status: string; branchId?: string | null; assignedBranchIds?: string[]; createdAt?: string };
 type History = { version: number; scope: string; scopeId?: string | null; config: Record<string, unknown>; changedAt: string; actorId?: string };
-type Envelope<T> = { success: boolean; data?: T; error?: { message?: string }; message?: string | null };
 
 const SERVICES = ["GROCERY", "VEGETABLES", "MART", "FOOD", "BIKE_TAXI", "PARCEL"];
 const SERVICE_NAMES: Record<string, string> = { GROCERY: "Grocery", VEGETABLES: "Vegetables", MART: "Mart", FOOD: "Food", BIKE_TAXI: "Bike Taxi", PARCEL: "Parcel" };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1/tenants${path}`, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
-  const payload = await response.json() as Envelope<T>;
-  if (!response.ok || !payload.success || !payload.data) throw new Error(payload.error?.message || "The request could not be completed.");
-  return payload.data;
+  return requestJson<T>(`/api/v1/tenants${path}`, init);
 }
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1/admin${path}`, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
-  const payload = await response.json() as Envelope<T>;
-  if (!response.ok || !payload.success || !payload.data) throw new Error(payload.error?.message || "The request could not be completed.");
-  return payload.data;
+  return requestJson<T>(`/api/v1/admin${path}`, init);
 }
 
 function useTenantData() {

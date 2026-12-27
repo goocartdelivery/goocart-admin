@@ -2,18 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
+import { requestJson } from "../features/api-client";
 
 type Audience = "ALL" | "NEW_30_DAYS" | "WITH_ORDERS" | "NO_ORDERS";
 type Campaign = { id:string; title:string; body:string; imageUrl:string|null; offerTitle:string; offerDescription:string; offerCode:string; deepLink:string; audience:Audience; scheduledAt:string|null; status:string; targetUsers:number; acceptedByExpo:number; failed:number; sentAt:string|null; lastError:string|null; createdAt:string };
-type ApiResponse<T> = { success:boolean; data?:T; error?:{message:string}; message?:string };
 const audienceLabels:Record<Audience,string>={ALL:"All active customers",NEW_30_DAYS:"Joined in the last 30 days",WITH_ORDERS:"Customers with orders",NO_ORDERS:"Customers who have not ordered"};
 
 async function request<T>(path:string,init?:RequestInit):Promise<T>{
   const scopedPath=path.startsWith("/campaigns")?(()=>{const scope=new URLSearchParams(window.location.search);const separator=path.includes("?")?"&":"?";const tenant=scope.get("tenantId");const branch=scope.get("branchId");return `${path}${tenant?`${separator}tenantId=${encodeURIComponent(tenant)}`:""}${branch?`${tenant?"&":separator}branchId=${encodeURIComponent(branch)}`:""}`;})():path;
-  const response=await fetch(`/api/v1/admin${scopedPath}`,{...init,cache:"no-store",headers:{...(init?.body instanceof FormData?{}:{"content-type":"application/json"}),...init?.headers}});
-  const result=await response.json() as ApiResponse<T>;
-  if(!result.success||!result.data)throw new Error(result.error?.message||"Request failed");
-  return result.data;
+  return requestJson<T>(`/api/v1/admin${scopedPath}`,init);
 }
 
 export function PromotionalNotifications(){

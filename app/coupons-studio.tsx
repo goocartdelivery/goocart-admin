@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { requestJson } from "../features/api-client";
 
 type CouponService = "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel";
 type CouponType = "PERCENT" | "FLAT" | "FREE_DELIVERY" | "FREE_ITEM" | "FIXED_FARE";
@@ -53,14 +54,7 @@ const STORE_SERVICES = new Set<CouponService>(["Grocery", "Vegetables", "Mart", 
 const RIDE_SERVICES = new Set<CouponService>(["Bike Taxi", "Parcel"]);
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/v1/admin${path}`, {
-    ...init,
-    cache: "no-store",
-    headers: { "content-type": "application/json", ...init?.headers },
-  });
-  const json = (await res.json()) as { success: boolean; data?: T; error?: { message: string } };
-  if (!json.success || !json.data) throw new Error(json.error?.message || "Request failed");
-  return json.data;
+  return requestJson<T>(`/api/v1/admin${path}`, init);
 }
 
 function emptyForm(service: CouponService = "Food") {

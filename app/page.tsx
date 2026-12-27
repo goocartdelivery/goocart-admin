@@ -1,4 +1,6 @@
 "use client";
+/* The legacy operational console contains two effects that reconcile derived page/form state. */
+/* eslint-disable react-hooks/set-state-in-effect */
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
@@ -8,6 +10,7 @@ import { CouponsStudio } from "./coupons-studio";
 import { PromotionalNotifications } from "./promotional-notifications";
 import { AdminShell } from "../features/shell/admin-shell";
 import { EmptyState, MetricGrid, PageHeader, StatusBadge } from "../features/admin-components";
+import { requestJson } from "../features/api-client";
 
 type Service = "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel";
 type Product = { id:string; service:Service; vendor:string; name:string; description:string; image_url:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescription_required?:boolean; stock:number; rating:number; eta:string };
@@ -187,8 +190,35 @@ function AuthGate({onAuthenticated}:{onAuthenticated:()=>void}){
 }
 
 function Kpis({items}:{items:[string,string,string][]}){return <MetricGrid items={items}/>}
-function OrdersTable({orders,act,busy}:{orders:Order[];act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){return <div className="ops-table"><div className="ops-row ops-head"><span>REFERENCE</span><span>DETAILS</span><span>STATUS</span><span>VALUE</span><span>ACTION</span></div>{orders.map((o)=><div className="ops-row" key={o.id}><b>{o.reference}</b><span>{o.vendor}<small>{o.service} • {orderSummary(o)}</small></span><Status value={o.status}/><strong>{money(o.total)}</strong><OrderAction order={o} act={act} busy={busy}/></div>)}{!orders.length&&<Empty title="No matching work" copy="New activity will appear here automatically."/>}</div>}
-function OrderAction({order,act,busy}:{order:Order;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){if(terminalStatuses.includes(order.status))return null;return <div className="row-actions"><button className="danger" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"CANCELLED_BY_ADMIN"})}>Cancel</button></div>}
+const nextAdminOrderAction=(order:Order):{to:string;label:string}|null=>{
+  const store:{[key:string]:{to:string;label:string}}={
+    PLACED:{to:"VENDOR_ACCEPTED",label:"Accept order"},
+    VENDOR_ACCEPTED:{to:"PREPARING",label:"Start preparing"},
+    PREPARING:{to:"READY_FOR_PICKUP",label:"Mark ready"},
+    DELIVERY_PARTNER_ASSIGNED:{to:"GOING_TO_VENDOR",label:"Partner en route"},
+    GOING_TO_VENDOR:{to:"ARRIVED_AT_VENDOR",label:"Partner arrived"},
+    ARRIVED_AT_VENDOR:{to:"PICKED_UP",label:"Confirm pickup"},
+    PICKED_UP:{to:"ON_THE_WAY",label:"On the way"},
+    ON_THE_WAY:{to:"ARRIVED",label:"Arrived"},
+    ARRIVED:{to:"DELIVERED",label:"Mark delivered"},
+  };
+  if(order.service==="Bike Taxi"){
+    return ({PARTNER_ASSIGNED:{to:"ARRIVING",label:"Partner arriving"},ARRIVING:{to:"IN_PROGRESS",label:"Start ride"},IN_PROGRESS:{to:"COMPLETED",label:"Complete ride"}} as Record<string,{to:string;label:string}>)[order.status]??null;
+  }
+  if(order.service==="Parcel"){
+    return ({PARTNER_ASSIGNED:{to:"PICKED_UP",label:"Confirm pickup"},PICKED_UP:{to:"IN_TRANSIT",label:"Start transit"},IN_TRANSIT:{to:"DELIVERED",label:"Mark delivered"},DELIVERY_FAILED:{to:"RETURNING",label:"Start return"},RETURNING:{to:"RETURNED",label:"Mark returned"}} as Record<string,{to:string;label:string}>)[order.status]??null;
+  }
+  return store[order.status]??null;
+};
+function OrdersTable({orders,act,busy}:{orders:Order[];act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){return <div className="ops-table"><div className="ops-row ops-head"><span>REFERENCE</span><span>DETAILS</span><span>STATUS</span><span>VALUE</span><span>ACTION</span></div>{orders.map((o)=><div className="ops-row" key={o.id}><b>{o.reference}</b><span>{o.vendor}<small>{o.service} • {orderSummary(o)}</small>{o.status==="ARRIVED_AT_VENDOR"&&typeof o.details.pickupOtp==="string"&&<small><b>Pickup OTP: {o.details.pickupOtp}</b></small>}</span><Status value={o.status}/><strong>{money(o.total)}</strong><OrderAction order={o} act={act} busy={busy}/></div>)}{!orders.length&&<Empty title="No matching work" copy="New activity will appear here automatically."/>}</div>}
+function AdminAssignInline({order}:{order:Order}){
+  const [partners,setPartners]=useState<PhonePartner[]>([]); const [selected,setSelected]=useState(""); const [busy,setBusy]=useState(false); const [error,setError]=useState("");
+  useEffect(()=>{let cancelled=false;adminApi<{partners:PhonePartner[]}>('/partners').then((r)=>{if(!cancelled)setPartners(r.partners);}).catch((e)=>{if(!cancelled)setError(e instanceof Error?e.message:'Could not load riders');});return()=>{cancelled=true;}},[]);
+  const eligible=partners.filter((p)=>partnerCanAccept(p,order.service==='Parcel'?'PARCEL':order.service==='Bike Taxi'?'RIDE':'FOOD'));
+  const assign=async()=>{if(!selected)return;setBusy(true);setError('');try{const path=order.service==='Food'?`/orders/${order.id}/assign-partner`:`/service-orders/${order.id}/assign-partner`;await adminApi(path,{method:'POST',body:JSON.stringify({partnerId:selected})});window.location.reload();}catch(e){setError(e instanceof Error?e.message:'Could not assign rider');}finally{setBusy(false);}};
+  return <div style={{display:'grid',gap:5}}><select aria-label={`Assign rider for ${order.reference}`} value={selected} disabled={busy||!eligible.length} onChange={(e)=>setSelected(e.target.value)}><option value="">{eligible.length?'Select online rider…':'No eligible riders'}</option>{eligible.map((p)=><option key={p.id} value={p.id}>{p.name}{p.phone?` · ${p.phone}`:''}</option>)}</select><button className="primary" disabled={busy||!selected} onClick={()=>void assign()}>{busy?'Assigning…':'Assign rider'}</button>{error&&<small className="auth-error">{error}</small>}</div>;
+}
+function OrderAction({order,act,busy}:{order:Order;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean}){if(terminalStatuses.includes(order.status))return null;const next=nextAdminOrderAction(order);return <div className="row-actions">{order.status==="READY_FOR_PICKUP"&&!order.partner_id&&<AdminAssignInline order={order}/>} {next&&order.status!=="READY_FOR_PICKUP"&&<button className="primary" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:next.to})}>{busy?"Updating…":next.label}</button>}{order.status==="PLACED"&&<button className="secondary danger-text" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"VENDOR_REJECTED"})}>Reject</button>}<button className="danger" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"CANCELLED_BY_ADMIN"})}>Cancel</button></div>}
 
 function ServiceOrdersTable({orders,act,busy,reload}:{orders:Order[];act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;reload:()=>void}){
   const [partners,setPartners]=useState<PhonePartner[]>([]);
@@ -231,10 +261,12 @@ function ServiceOrdersTable({orders,act,busy,reload}:{orders:Order[];act:(x:Reco
             </select>
             <button className="primary" disabled={!selected[order.id]||assigning===order.id} onClick={()=>void assign(order)}>{assigning===order.id?"Assigning…":"Assign rider"}</button>
           </>:<span>Waiting for pickup</span>}
+          {(typeof order.details.verificationCode==="string"||typeof order.details.pickupVerificationCode==="string")&&(order.status==="PARTNER_ASSIGNED"||order.status==="ARRIVING"||order.status==="IN_TRANSIT")&&<small className="muted-note"><b>Pickup / customer OTP:</b> {String(order.details.pickupVerificationCode??order.details.verificationCode)}</small>}
+          {nextAdminOrderAction(order)&&<button className="primary" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:nextAdminOrderAction(order)!.to})}>{nextAdminOrderAction(order)!.label}</button>}
           {!terminalStatuses.includes(order.status)&&<button className="danger" disabled={busy} onClick={()=>void act({action:"order.transition",id:order.id,to:"CANCELLED_BY_ADMIN"})}>Cancel</button>}
         </div>
       </div>;})}
-      {!orders.length&&<Empty title="No matching work" copy="New ride and parcel requests will appear here."/>}
+      {!orders.length&&<Empty title="No matching work" copy="New store, ride, and parcel requests will appear here."/>}
     </div>
     {orders.some((order)=>order.status==="READY_FOR_PICKUP"&&!order.partner_id&&!availableFor(order.service).length)&&<p className="muted-note">Requests stay unassigned until a partner is online and has capacity for that service.</p>}
   </>;
@@ -646,7 +678,7 @@ function AdminAutomation(){
 type AdminRestaurant = { id:string; name:string; imageUrl:string|null; area:string; address:string; businessType:string|null; gst?:string|null; pan?:string|null; bankDetails?:{accountNumber?:string; ifsc?:string; accountHolderName?:string}|null; cuisines?:string[]; deliveryTimeMin?:number|null; deliveryTimeMax?:number|null; priceForOne?:number|null; priceForTwo?:number|null; vegOnly?:boolean; openingTime?:string|null; closingTime?:string|null; serviceRadiusKm?:number; latitude:number; longitude:number; isOpen:boolean; status:string; rating:number; ratingCount:number; commissionPercent:number|null; effectiveCommissionPercent:number; settlementFrequency:"PER_ORDER"|"DAILY"|"WEEKLY"; totalOrders:number; totalOrderValue:number; commissionPayout:number; manualOrderAcceptance:boolean; autoAcceptanceMode:"MANUAL"|"AUTOMATIC"|"SMART_AUTOMATIC"; temporaryBusyMode:boolean; maxSimultaneousOrders:number; averagePreparationMinutes:number; maximumQueue:number; owner:{id:string;name:string;email:string;phone:string|null;username:string|null}|null; offers:{id:string;title:string;description:string|null}[] };
 type AdminVendorUser = { id:string; name:string; email:string; username?:string|null; role:string; status:string };
 type AdminVendorTeamMember = { id:string; name:string; email:string; phone:string|null; role:string; status:string; staffTitle:string|null; isPrimaryOwner:boolean; permissions:string[] };
-async function adminApi<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`/api/v1/admin${path}`,{...init,cache:"no-store",headers:{"content-type":"application/json",...init?.headers}});const json=await res.json() as {success:boolean;data?:T;error?:{message:string}};if(!json.success||!json.data)throw new Error(json.error?.message||"Request failed");return json.data;}
+async function adminApi<T>(path:string,init?:RequestInit):Promise<T>{return requestJson<T>(`/api/v1/admin${path}`,init);}
 
 async function loadCatalogSubcategories(service:Service):Promise<CatalogCategoryRow[]>{
   const saved=await adminApi<{categories:CatalogCategoryRow[]}>(`/product-categories?service=${encodeURIComponent(service)}`);
@@ -1591,7 +1623,7 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
   useEffect(()=>{let cancelled=false;reload();adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch((e)=>{if(!cancelled)setError(e instanceof Error?e.message:"Could not load delivery partners");}).finally(()=>{if(!cancelled)setPartnersLoaded(true);});return()=>{cancelled=true;};},[reload]);
   const reassign=async()=>{setBusy(true);try{await adminApi(`/orders/${orderId}/reassign-partner`,{method:"POST"});reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not reassign");}finally{setBusy(false);}};
   const assign=async()=>{if(!assignId)return;setBusy(true);try{await adminApi(`/orders/${orderId}/assign-partner`,{method:"POST",body:JSON.stringify({partnerId:assignId})});setAssignId("");reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not assign partner");}finally{setBusy(false);}};
-  const markReady=async()=>{setBusy(true);setError("");try{const response=await fetch("/api/goocart",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"order.transition",id:orderId,to:"READY_FOR_PICKUP"})});const result=await response.json() as ApiResult;if(!result.success)throw new Error(result.error?.message||"Could not mark order ready");await reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not mark order ready");}finally{setBusy(false);}};
+  const transition=async(to:string)=>{setBusy(true);setError("");try{const response=await fetch("/api/goocart",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"order.transition",id:orderId,to})});const result=await response.json() as ApiResult;if(!result.success)throw new Error(result.error?.message||"Could not update order");await reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not update order");}finally{setBusy(false);}};
   const cancelOrder=async()=>{if(!confirm("Cancel this order?"))return;setBusy(true);try{await fetch(`/api/v1/orders/${orderId}/cancel`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"Admin override"})});reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not cancel");}finally{setBusy(false);}};
 
   if(error&&!detail)return <div className="order-detail"><p className="auth-error">{error}</p></div>;
@@ -1599,6 +1631,7 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
   const addr=detail.order.deliveryAddress;
   const available=partners.filter((p)=>partnerCanAccept(p,"FOOD"));
   const canAssign=detail.order.status==="READY_FOR_PICKUP"&&!detail.order.deliveryPartner;
+  const next=nextAdminOrderAction({id:orderId,reference:"",service:"Food",vendor:"",vendor_id:"",customer:"",customer_id:"",partner:null,partner_id:null,status:detail.order.status,total:0,details:{},created_at:"",updated_at:""});
   return <div className="order-detail">
     {error&&<p className="auth-error">{error}</p>}
     <div className="order-detail-grid">
@@ -1611,7 +1644,7 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
         {addr?<p className="muted-note">{[addr.house,addr.street,addr.area,addr.city].filter(Boolean).join(", ")||"Saved on order"}{typeof addr.latitude==="number"&&typeof addr.longitude==="number"?<><br/>Map pin: {addr.latitude.toFixed(5)}, {addr.longitude.toFixed(5)}</>:null}</p>:<p className="muted-note">No delivery address on this order.</p>}
         <h4>Live tracking</h4>
         {detail.tracking?<p className="muted-note">Lat {detail.tracking.latitude.toFixed(4)}, Lng {detail.tracking.longitude.toFixed(4)}<br/>Updated {new Date(detail.tracking.updatedAt).toLocaleTimeString()}{detail.tracking.partnerPhone?<><br/>Phone: {detail.tracking.partnerPhone}</>:null}</p>:<p className="muted-note">No delivery partner GPS yet.</p>}
-        {detail.order.status==="PREPARING"&&<div className="team-member-actions"><button className="primary" disabled={busy} onClick={()=>void markReady()}>{busy?"Updating…":"Mark ready for pickup"}</button></div>}
+        {next&&detail.order.status!=="READY_FOR_PICKUP"&&<div className="team-member-actions"><button className="primary" disabled={busy} onClick={()=>void transition(next.to)}>{busy?"Updating…":next.label}</button></div>}
         {detail.order.pickupOtp&&<p className="muted-note"><b>Pickup OTP:</b> {detail.order.pickupOtp} · Share with the delivery partner at handoff.</p>}
         {canAssign&&<p className="muted-note">Choose an approved, online rider with no active delivery. The partner receives the assignment in the Partner app.</p>}
         {canAssign&&<div style={{marginTop:10}}>
