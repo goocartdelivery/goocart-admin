@@ -39,7 +39,6 @@ export function Fresh365Console({ role }: { role: string }) {
   const [requirements, setRequirements] = useState<ProcurementRequirement[]>([]);
   const [freshProducts, setFreshProducts] = useState<FreshProduct[]>([]);
   const [ruleForm, setRuleForm] = useState({ planVersionId: "", productId: "", package: "DUO", tier: "GOLD", quantityGrams: "1000", complimentary: true });
-  const [slotForm, setSlotForm] = useState({ key: "MORNING", startTime: "08:00", endTime: "12:00", capacity: "50" });
   const [tab, setTab] = useState("Overview");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,7 +84,6 @@ export function Fresh365Console({ role }: { role: string }) {
   const publish = (plan: Plan) => run(() => freshApi(`/admin/plans/${encodeURIComponent(plan._id)}/publish${scope}`, { method: "POST", body: JSON.stringify({ tenantId }) }), `Plan ${plan.code} v${plan.version} published.`);
   const deliveryAction = (id: string, path: string, body: Record<string, unknown> = {}, message: string) => run(() => freshApi(`/deliveries/${encodeURIComponent(id)}/${path}`, path === "qr-label" ? undefined : { method: "POST", body: JSON.stringify(body) }), message);
   const saveRule = () => run(() => freshApi("/admin/product-rules", { method: "POST", body: JSON.stringify({ tenantId, branchId: branchId || deliveries[0]?.branchId, ...ruleForm, quantityGrams: Number(ruleForm.quantityGrams) }) }), "Product entitlement rule saved.");
-  const saveSlot = () => run(() => freshApi("/admin/slots", { method: "POST", body: JSON.stringify({ tenantId, branchId: branchId || deliveries[0]?.branchId, ...slotForm, capacity: Number(slotForm.capacity) }) }), "Delivery slot saved.");
   const selectedTenant = useMemo(() => tenants.find((item) => item.tenantId === tenantId), [tenants, tenantId]);
   const subscriptionCount = (summary?.subscriptions ?? []).reduce((total, item) => total + Number(item.count || 0), 0);
   const deliveryCount = (summary?.deliveries ?? []).reduce((total, item) => total + Number(item.count || 0), 0);

@@ -18,7 +18,7 @@ const sections: NavigationSection[] = [
   { label: "Marketing", items: ["Banners", "Coupons", "Promotional Notifications"] },
   { label: "Fresh365", items: ["Fresh365"] },
   { label: "Finance", items: ["Finance"] },
-  { label: "Customer engagement", items: ["Automation"] },
+  { label: "Customer engagement", items: ["Automation", "Ratings & Reviews"] },
   { label: "Support", items: ["Support"] },
   { label: "Analytics", items: ["Reports"] },
   { label: "Settings", items: ["Settings", "Tenant Settings"] },
