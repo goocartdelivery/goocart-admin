@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { requestJson } from "../features/api-client";
 
-type CouponService = "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel";
-type CouponType = "PERCENT" | "FLAT" | "FREE_DELIVERY" | "FREE_ITEM" | "FIXED_FARE";
+type CouponService = "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel" | "Fresh365";
+type CouponType = "PERCENT" | "FLAT" | "FREE_DELIVERY" | "FREE_ITEM" | "FIXED_FARE" | "FREE_SUBSCRIPTION";
 type BenefitMode = "amount" | "gift";
 
 type AdminCoupon = {
@@ -22,6 +22,7 @@ type AdminCoupon = {
   maxDistanceKm: number | null;
   startsAt: string | null;
   endsAt: string | null;
+  targetCustomerPhones: string[];
   targetRestaurantIds: string[];
   targetFoodItemIds: string[];
   targetProductIds: string[];
@@ -48,6 +49,7 @@ const SERVICES: { value: CouponService; label: string }[] = [
   { value: "Meat", label: "Meat" },
   { value: "Bike Taxi", label: "Bike Taxi" },
   { value: "Parcel", label: "Parcel" },
+  { value: "Fresh365", label: "Fresh365 subscriptions" },
 ];
 
 const STORE_SERVICES = new Set<CouponService>(["Grocery", "Vegetables", "Mart", "Medicine", "Meat"]);
@@ -72,6 +74,7 @@ function emptyForm(service: CouponService = "Food") {
     maxDistanceKm: "",
     startsAt: "",
     endsAt: "",
+    targetCustomerPhones: [] as string[],
     targetRestaurantIds: [] as string[],
     targetFoodItemIds: [] as string[],
     targetProductIds: [] as string[],
@@ -95,11 +98,19 @@ function describeCoupon(c: AdminCoupon) {
   }
   if (c.type === "FIXED_FARE") return `Fixed fare ₹${c.value}${c.maxDistanceKm != null ? ` ≤ ${c.maxDistanceKm} km` : ""}`;
   if (c.type === "FREE_DELIVERY") return "Free delivery";
+  if (c.type === "FREE_SUBSCRIPTION") return "Free Fresh365 subscription";
   if (c.type === "PERCENT") return `${c.value}% off${c.maxDiscount ? ` up to ₹${c.maxDiscount}` : ""}`;
   return `₹${c.value} off`;
 }
 
 function amountTypesFor(service: CouponService): { value: CouponType; label: string }[] {
+  if (service === "Fresh365") {
+    return [
+      { value: "FREE_SUBSCRIPTION", label: "Free subscription (100% off)" },
+      { value: "PERCENT", label: "Percentage off" },
+      { value: "FLAT", label: "Flat ₹ off" },
+    ];
+  }
   if (RIDE_SERVICES.has(service)) {
     return [
       { value: "FIXED_FARE", label: "Fixed fare" },
@@ -213,6 +224,7 @@ export function CouponsStudio() {
       maxDistanceKm: c.maxDistanceKm != null ? String(c.maxDistanceKm) : "",
       startsAt: c.startsAt ? String(c.startsAt).slice(0, 16) : "",
       endsAt: c.endsAt ? String(c.endsAt).slice(0, 16) : "",
+      targetCustomerPhones: c.targetCustomerPhones || [],
       targetRestaurantIds: c.targetRestaurantIds || [],
       targetFoodItemIds: c.targetFoodItemIds || [],
       targetProductIds: c.targetProductIds || [],
@@ -241,7 +253,8 @@ export function CouponsStudio() {
     setForm((current) => ({
       ...current,
       service,
-      type: current.benefitMode === "gift" ? "FREE_ITEM" : types[0].value,
+      benefitMode: service === "Fresh365" ? "amount" : current.benefitMode,
+      type: service === "Fresh365" ? types[0].value : current.benefitMode === "gift" ? "FREE_ITEM" : types[0].value,
       targetRestaurantIds: [],
       targetFoodItemIds: [],
       targetProductIds: [],
@@ -302,13 +315,14 @@ export function CouponsStudio() {
       description: form.description,
       service: form.service,
       type,
-      value: type === "FREE_DELIVERY" || type === "FREE_ITEM" ? 0 : Number(form.value),
+      value: type === "FREE_DELIVERY" || type === "FREE_ITEM" || type === "FREE_SUBSCRIPTION" ? 0 : Number(form.value),
       minOrder: Number(form.minOrder) || 0,
       maxDiscount: form.maxDiscount ? Number(form.maxDiscount) : null,
       firstOrderOnly: form.firstOrderOnly,
       maxDistanceKm: form.maxDistanceKm ? Number(form.maxDistanceKm) : null,
       startsAt: form.startsAt || null,
       endsAt: form.endsAt || null,
+      targetCustomerPhones: form.targetCustomerPhones,
       targetRestaurantIds: form.targetRestaurantIds,
       targetFoodItemIds: form.targetFoodItemIds,
       targetProductIds: form.targetProductIds,
@@ -379,6 +393,7 @@ export function CouponsStudio() {
   const showFoodTargets = form.service === "Food";
   const showStoreTargets = STORE_SERVICES.has(form.service);
   const showRideRules = RIDE_SERVICES.has(form.service);
+  const showCustomerTarget = form.service === "Fresh365";
 
   return (
     <div className="coupons-studio">
@@ -541,7 +556,7 @@ export function CouponsStudio() {
                         ))}
                       </select>
                     </label>
-                    {form.type !== "FREE_DELIVERY" && (
+                    {form.type !== "FREE_DELIVERY" && form.type !== "FREE_SUBSCRIPTION" && (
                       <label>
                         {form.type === "PERCENT" ? "Percent" : form.type === "FIXED_FARE" ? "Fare (₹)" : "Amount (₹)"}
                         <input required type="number" min="1" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
@@ -583,6 +598,27 @@ export function CouponsStudio() {
               <div className="coupons-studio-section">
                 <h3>3 · Targeting</h3>
                 <p className="coupons-studio-hint">Leave targets empty for the whole service. Prefer specific items when set; otherwise category keys apply.</p>
+
+                {showCustomerTarget && (
+                  <label className="span-2">
+                    Target customer mobile numbers (optional)
+                    <textarea
+                      rows={3}
+                      value={form.targetCustomerPhones.join("\n")}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          targetCustomerPhones: e.target.value
+                            .split(/[\n,]+/)
+                            .map((phone) => phone.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      placeholder="9391794211\n+919876543210"
+                    />
+                    <small>One registered customer number per line or comma-separated. Leave empty for all Fresh365 customers.</small>
+                  </label>
+                )}
 
                 {showFoodTargets && (
                   <>
