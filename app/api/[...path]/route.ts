@@ -37,7 +37,7 @@ async function forward(request: Request): Promise<Response> {
   // Pass through only what the API needs to identify the caller. Hop-by-hop
   // and host headers are deliberately dropped.
   const headers = new Headers();
-  for (const name of ["cookie", "authorization", "content-type", "accept"]) {
+  for (const name of ["cookie", "authorization", "content-type", "accept", "x-goocart-branch", "x-goocart-service", "x-goocart-serviceability"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }

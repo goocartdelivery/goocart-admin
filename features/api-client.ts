@@ -1,11 +1,24 @@
 type ErrorEnvelope = { success?: boolean; error?: { code?: string; message?: string }; message?: string | null };
 
+/** Add the branch selected in the Admin scope bar to every API request. */
+export function adminScopeHeaders(init?: HeadersInit): Headers {
+  const headers = new Headers(init);
+  if (typeof window !== "undefined") {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}") as { branchId?: string };
+      const branchId = String(saved.branchId || new URL(window.location.href).searchParams.get("branchId") || "").trim();
+      if (branchId) headers.set("x-goocart-branch", branchId);
+    } catch { /* Ignore unavailable or malformed browser storage. */ }
+  }
+  return headers;
+}
+
 /** Parse API responses consistently so HTML proxy errors never become JSON syntax errors. */
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
     cache: "no-store",
-    headers: { ...(init?.body instanceof FormData ? {} : { "content-type": "application/json" }), ...init?.headers },
+    headers: adminScopeHeaders({ ...(init?.body instanceof FormData ? {} : { "content-type": "application/json" }), ...init?.headers }),
   });
   const contentType = response.headers.get("content-type") || "";
   const raw = await response.text();
