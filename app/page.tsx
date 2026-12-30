@@ -998,7 +998,7 @@ function VendorPercentOffersPanel({restaurantId}:{restaurantId:string}){
   const [form,setForm]=useState({title:"",percent:"",minOrder:"0"});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const load=useCallback(async()=>{try{const r=await adminApi<{coupons:AdminCoupon[]}>("/coupons");setCoupons(r.coupons.filter((c)=>c.targetRestaurantIds.includes(restaurantId)));setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load offers");}},[restaurantId]);
+  const load=useCallback(async()=>{try{const r=await adminApi<{coupons:AdminCoupon[]}>("/coupons");setCoupons(r.coupons.filter((c)=>(c.targetRestaurantIds??[]).includes(restaurantId)));setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load offers");}},[restaurantId]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);return()=>clearTimeout(initial);},[load]);
 
   const add=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
@@ -1377,6 +1377,8 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
   const [dropLatitude,setDropLatitude]=useState(""); const [dropLongitude,setDropLongitude]=useState("");
   const [packageType,setPackageType]=useState("Small Package");
   const [cart,setCart]=useState<{foodItemId:string;name:string;price:number;quantity:number}[]>([]);
+  const [coupons,setCoupons]=useState<AdminCoupon[]>([]);
+  const [couponCode,setCouponCode]=useState("");
   const [partners,setPartners]=useState<PhonePartner[]>([]);
   const [fulfillmentMode,setFulfillmentMode]=useState<"VENDOR"|"RIDER">("VENDOR");
   const [partnerId,setPartnerId]=useState("");
@@ -1424,6 +1426,8 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
 
   useEffect(()=>{if(orderService==="Food"||orderService==="Bike Taxi"||orderService==="Parcel"){setStoreProducts([]);setStoreVendorId("");return;}const t=setTimeout(()=>void (async()=>{try{const r=await adminApi<{products:PhoneStoreProduct[]}>(`/products?service=${encodeURIComponent(orderService)}`);setStoreProducts(r.products.filter((p)=>p.stock>0));setCart([]);}catch(e){setError(e instanceof Error?e.message:"Could not load store products");setStoreProducts([]);}})(),0);return()=>clearTimeout(t);},[orderService]);
 
+  useEffect(()=>{const t=setTimeout(()=>void (async()=>{try{const r=await adminApi<{coupons:AdminCoupon[]}>("/coupons");const serviceCoupons=(r.coupons??[]).filter((coupon)=>coupon.active&&(!coupon.service||coupon.service===orderService)&&(!restaurantId||!(coupon.targetRestaurantIds??[]).length||(coupon.targetRestaurantIds??[]).includes(restaurantId)));setCoupons(serviceCoupons);if(!serviceCoupons.some((coupon)=>coupon.code===couponCode))setCouponCode("");}catch{setCoupons([]);setCouponCode("");}})(),0);return()=>clearTimeout(t);},[orderService,restaurantId]);
+
   const pickCustomer=async(c:PhoneCustomerHit)=>{
     setCustomerId(c.id);setCustomerName(c.name);setCustomerPhone(c.phone||"");setCustomerQuery("");setCustomerHits([]);
     try{
@@ -1470,6 +1474,7 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
         ...(orderService==="Food"?{restaurantId,items:cart.map((x)=>({foodItemId:x.foodItemId,quantity:x.quantity}))}:{items:cart.map((x)=>({productId:x.foodItemId,quantity:x.quantity}))}),
         ...(orderService==="Bike Taxi"||orderService==="Parcel"?{pickup,drop,pickupLatitude:Number(pickupLatitude),pickupLongitude:Number(pickupLongitude),dropLatitude:Number(dropLatitude),dropLongitude:Number(dropLongitude),packageType}:{}),
         paymentMethod,
+        couponCode:couponCode||undefined,
         fulfillmentMode,
         partnerId:fulfillmentMode==="RIDER"&&partnerId?partnerId:undefined,
         notes:notes.trim()||undefined,
@@ -1547,6 +1552,15 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
         <button type="button" className="secondary danger-text" onClick={()=>removeItem(line.foodItemId)}>Remove</button>
       </article>)}</div>}
       {cart.length>0&&<p className="muted-note">Items subtotal ~ {money(cartTotal)} (fees calculated on place)</p>}
+      {cart.length>0&&<div className="phone-order-offers">
+        <div className="catalog-level-head"><h3>Offers & coupons</h3><small>Only active offers for {orderService} are shown. The backend rechecks eligibility when placing the order.</small></div>
+        <select value={couponCode} onChange={(e)=>setCouponCode(e.target.value)}>
+          <option value="">No offer</option>
+          {coupons.map((coupon)=><option key={coupon.id} value={coupon.code}>{coupon.code} · {coupon.title || (coupon.type === "PERCENT" ? `${coupon.value}% off` : `₹${coupon.value} off`)}{coupon.minOrder ? ` · min ₹${coupon.minOrder}` : ""}</option>)}
+        </select>
+        {couponCode&&(()=>{const coupon=coupons.find((item)=>item.code===couponCode);if(!coupon)return null;const raw=coupon.type==="PERCENT"?Math.round(cartTotal*coupon.value/100):coupon.type==="FLAT"?Math.min(cartTotal,coupon.value):0;const discount=coupon.maxDiscount?Math.min(raw,coupon.maxDiscount):raw;return <p className="success-note">{coupon.title || coupon.code}: estimated saving {money(discount)}. Final discount is verified by the server.</p>;})()}
+        {!coupons.length&&<p className="muted-note">No active offers are configured for this service or vendor.</p>}
+      </div>}
     </div>
 
     <div className="catalog-level">
@@ -1681,7 +1695,7 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
 }
 
 type AdminPricingSettings = { deliveryFee:number; deliveryBaseKm:number; deliveryBaseFee:number; deliveryAdditionalPerKm:number; platformFee:number; taxRatePercent:number; restaurantDiscountThreshold:number; restaurantDiscountAmount:number; vendorCommissionPercent:number; deliveryPartnerPayout:number; defaultDeliveryPayoutPercent:number };
-type AdminCoupon = { id:string; code:string; title:string; description:string; type:"PERCENT"|"FLAT"|"FREE_DELIVERY"; value:number; minOrder:number; maxDiscount:number|null; active:boolean; targetRestaurantIds:string[]; targetFoodItemIds:string[]; showOnHome:boolean };
+type AdminCoupon = { id:string; code:string; title:string; description:string; service?:string; type:"PERCENT"|"FLAT"|"FREE_DELIVERY"|"FREE_ITEM"|"FIXED_FARE"|"FREE_SUBSCRIPTION"; value:number; minOrder:number; maxDiscount:number|null; active:boolean; targetRestaurantIds?:string[]; targetFoodItemIds?:string[]; targetProductIds?:string[]; showOnHome:boolean };
 type AdminServicePricing = { service:"Bike Taxi"|"Parcel"; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
 type BannerServiceKey = "FOOD"|"GROCERY"|"VEGETABLES"|"MART"|"MEDICINE"|"BIKE_TAXI"|"PARCEL";
 type BannerDealType = "NONE"|"PERCENT_OFF"|"FLAT_OFF"|"FREE_DELIVERY"|"BUY_X_GET_Y"|"FOOD_GIFT_TIERS";
