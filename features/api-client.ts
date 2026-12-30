@@ -6,7 +6,9 @@ export function adminScopeHeaders(init?: HeadersInit): Headers {
   if (typeof window !== "undefined") {
     try {
       const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}") as { branchId?: string };
-      const branchId = String(saved.branchId || new URL(window.location.href).searchParams.get("branchId") || "").trim();
+      // The URL is the current source of truth after the shared scope bar
+      // changes it. A stale localStorage value must never override it.
+      const branchId = String(new URL(window.location.href).searchParams.get("branchId") || saved.branchId || "").trim();
       if (branchId) headers.set("x-goocart-branch", branchId);
     } catch { /* Ignore unavailable or malformed browser storage. */ }
   }
@@ -17,7 +19,7 @@ export function adminScopedPath(path: string): string {
   if (typeof window === "undefined") return path;
   try {
     const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}") as { branchId?: string };
-    const branchId = String(saved.branchId || new URL(window.location.href).searchParams.get("branchId") || "").trim();
+    const branchId = String(new URL(window.location.href).searchParams.get("branchId") || saved.branchId || "").trim();
     if (!branchId) return path;
     return `${path}${path.includes("?") ? "&" : "?"}branchId=${encodeURIComponent(branchId)}`;
   } catch {
