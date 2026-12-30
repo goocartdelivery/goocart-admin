@@ -99,21 +99,29 @@ function AdminScopeBar() {
       if (!cancelled) {
         const activeBranches = (payload.data?.branches || []).filter((branch) => branch.status === "ACTIVE");
         setBranches(activeBranches);
-        // A branch from a previous tenant must never remain selected. This is
-        // both a UX fix and a guard against sending stale scope to mutations.
-        setBranchId((current) => {
-          const valid = activeBranches.some((branch) => branch._id === current);
-          if (!valid && current) {
-            const nextUrl = new URL(window.location.href);
-            nextUrl.searchParams.delete("branchId");
-            window.history.replaceState({}, "", nextUrl);
-            try {
-              const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}");
-              window.localStorage.setItem("goocart-admin-scope", JSON.stringify({ ...saved, tenantId, branchId: "" }));
-            } catch { /* Ignore unavailable local storage; state is still cleared. */ }
-          }
-          return valid ? current : "";
-        });
+        // A branch from a previous tenant must never remain selected. When a
+        // franchise has exactly one active branch, select it automatically so
+        // operational pages always receive a valid branch context.
+        let savedBranch = "";
+        try {
+          const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}") as { branchId?: string };
+          savedBranch = new URL(window.location.href).searchParams.get("branchId") || String(saved.branchId || "");
+        } catch { /* Ignore unavailable or malformed browser storage. */ }
+        const nextBranch = activeBranches.some((branch) => branch._id === savedBranch)
+          ? savedBranch
+          : activeBranches.length === 1
+            ? activeBranches[0]._id
+            : "";
+        setBranchId(nextBranch);
+        const nextUrl = new URL(window.location.href);
+        if (nextBranch) nextUrl.searchParams.set("branchId", nextBranch);
+        else nextUrl.searchParams.delete("branchId");
+        window.history.replaceState({}, "", nextUrl);
+        try {
+          const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}");
+          window.localStorage.setItem("goocart-admin-scope", JSON.stringify({ ...saved, tenantId, branchId: nextBranch }));
+        } catch { /* Ignore unavailable browser storage. */ }
+        window.dispatchEvent(new CustomEvent("goocart-admin-scope-change", { detail: { tenantId, branchId: nextBranch } }));
       }
     }).catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Could not load branches."); });
     return () => { cancelled = true; window.clearTimeout(reset); };
