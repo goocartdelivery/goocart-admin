@@ -75,7 +75,29 @@ export function Fresh365Console({ role }: { role: string }) {
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
   const [planForm, setPlanForm] = useState({ code: "GOLD-DUO", tier: "GOLD", package: "DUO", memberLimit: "2", price: "999", validityDays: "28" });
 
-  const [branchId] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("branchId") ?? "");
+  const [branchId, setBranchId] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      const urlBranch = new URLSearchParams(window.location.search).get("branchId");
+      if (urlBranch) return urlBranch;
+      const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}") as { branchId?: string };
+      return String(saved.branchId || "");
+    } catch { return ""; }
+  });
+  useEffect(() => {
+    const syncBranch = (event?: Event) => {
+      const detail = (event as CustomEvent<{ branchId?: string }> | undefined)?.detail;
+      if (detail && "branchId" in detail) { setBranchId(String(detail.branchId || "")); return; }
+      try {
+        const urlBranch = new URLSearchParams(window.location.search).get("branchId");
+        const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}") as { branchId?: string };
+        setBranchId(String(urlBranch || saved.branchId || ""));
+      } catch { setBranchId(""); }
+    };
+    window.addEventListener("goocart-admin-scope-change", syncBranch);
+    window.addEventListener("popstate", syncBranch);
+    return () => { window.removeEventListener("goocart-admin-scope-change", syncBranch); window.removeEventListener("popstate", syncBranch); };
+  }, []);
   const scope = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}` : "";
   const load = useCallback(async () => {
     if (!tenantId) return;
