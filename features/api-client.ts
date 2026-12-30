@@ -13,6 +13,18 @@ export function adminScopeHeaders(init?: HeadersInit): Headers {
   return headers;
 }
 
+export function adminScopedPath(path: string): string {
+  if (typeof window === "undefined") return path;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem("goocart-admin-scope") || "{}") as { branchId?: string };
+    const branchId = String(saved.branchId || new URL(window.location.href).searchParams.get("branchId") || "").trim();
+    if (!branchId) return path;
+    return `${path}${path.includes("?") ? "&" : "?"}branchId=${encodeURIComponent(branchId)}`;
+  } catch {
+    return path;
+  }
+}
+
 /** Parse API responses consistently so HTML proxy errors never become JSON syntax errors. */
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
