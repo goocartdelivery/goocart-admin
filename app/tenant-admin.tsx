@@ -22,6 +22,13 @@ async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
   return requestJson<T>(`/api/v1/admin${path}`, init);
 }
 
+function friendlyApiError(error: unknown, fallback: string): string {
+  const status = typeof error === "object" && error !== null && "status" in error ? Number((error as { status?: unknown }).status) : 0;
+  if (status === 401) return "Your Admin session expired. Sign out and sign in again to continue.";
+  if (status === 403) return "Your account is not authorized for this franchise or branch.";
+  return error instanceof Error ? error.message : fallback;
+}
+
 function useTenantData() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -32,7 +39,7 @@ function useTenantData() {
     try {
       const [tenantRows, planRows] = await Promise.all([api<{ tenants: Tenant[] }>("/"), api<{ plans: Plan[] }>("/plans")]);
       setTenants(tenantRows.tenants); setPlans(planRows.plans);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not load franchise data."); }
+    } catch (e) { setError(friendlyApiError(e, "Could not load franchise data.")); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { const timer = window.setTimeout(() => void reload(), 0); return () => window.clearTimeout(timer); }, [reload]);
@@ -101,7 +108,7 @@ export function FranchiseConsole({ mode, role }: { mode: string; role: string })
         role === "BRANCH_ADMIN" ? Promise.resolve({ history: [] as History[] }) : api<{ history: History[] }>(`/${encodeURIComponent(tenantId)}/config/history`),
       ]);
       setBranches(detail.branches); setAdmins(adminRows.admins); setHistory(configHistory.history);
-    } catch (e) { setErrorMessage(e instanceof Error ? e.message : "Could not load franchise details."); }
+    } catch (e) { setErrorMessage(friendlyApiError(e, "Could not load franchise details.")); }
   }, [role]);
   useEffect(() => { if (!activeId || !["Franchises", "Franchise Applications", "Franchise Branches", "Tenant Settings"].includes(mode)) return; const timer = window.setTimeout(() => void loadDetail(activeId), 0); return () => window.clearTimeout(timer); }, [activeId, loadDetail, mode]);
   useEffect(() => {
@@ -112,7 +119,7 @@ export function FranchiseConsole({ mode, role }: { mode: string; role: string })
   const act = async (task: () => Promise<unknown>, message: string, refresh = true) => {
     setBusy(true); setErrorMessage(""); setSuccess("");
     try { await task(); setSuccess(message); if (refresh) { await reload(); if (activeId) await loadDetail(activeId); } }
-    catch (e) { setErrorMessage(e instanceof Error ? e.message : "The action could not be completed."); }
+    catch (e) { setErrorMessage(friendlyApiError(e, "The action could not be completed.")); }
     finally { setBusy(false); }
   };
 
@@ -125,7 +132,7 @@ export function FranchiseConsole({ mode, role }: { mode: string; role: string })
     <div className="tenant-intro"><div><small>FRANCHISE NETWORK</small><h2>{mode === "Franchise Applications" ? "Franchise applications" : "Franchise management"}</h2><p>Create franchises, assign plans and track rollout readiness from one place.</p></div>{isSuper && <button className="primary" onClick={() => setShowCreate(!showCreate)}>{showCreate ? "Close setup" : "＋ New franchise"}</button>}</div>
     <Notice error={error || errorMessage} success={success} />
     {showCreate && isSuper && <CreateFranchise plans={plans} busy={busy} onSubmit={(body) => act(async () => { const result = await adminApi<{ franchise: Tenant }>("/franchises/quick-setup", { method: "POST", body: JSON.stringify(body) }); selectTenant(result.franchise.tenantId); setShowCreate(false); }, "Franchise, first branch and Franchise Admin created.")} />}
-    <Card title="Franchise directory" description={`${tenants.length} franchises · search, review status and continue onboarding`} action={<input className="tenant-search" placeholder="Search name, ID or city" value={query} onChange={(e) => setQuery(e.target.value)} />}>
+    <Card title="Franchise directory" description={`${tenants.length} franchises · search, review status and continue onboarding`} action={<div className="tenant-directory-actions"><input className="tenant-search" placeholder="Search name, ID or city" value={query} onChange={(e) => setQuery(e.target.value)} /><button className="secondary" disabled={loading || busy} onClick={() => void reload()}>Refresh</button></div>}>
       {loading ? <p className="tenant-muted">Loading franchise data…</p> : filtered.length === 0 ? <p className="tenant-muted">No franchises match this search.</p> : <div className="tenant-list">{filtered.map((tenant) => {
         const branchCount = selected?.tenantId === tenant.tenantId ? branches.length : null;
         const adminCount = selected?.tenantId === tenant.tenantId ? admins.length : null;
