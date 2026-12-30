@@ -1589,7 +1589,17 @@ function AdminLiveOrders(){
   const [error,setError]=useState("");
   const [expanded,setExpanded]=useState<string|null>(null);
   const [showPlace,setShowPlace]=useState(false);
-  const load=useCallback(async()=>{try{const r=await adminApi<{orders:AdminLiveOrder[]}>("/orders/live");setOrders(r.orders);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load live orders");}},[]);
+  const load=useCallback(async()=>{
+    try {
+      // Include the visible working branch explicitly. This protects the
+      // operational screen when a browser has a stale scope cache or when a
+      // reverse proxy drops custom headers.
+      const urlBranch = typeof window === "undefined" ? "" : new URL(window.location.href).searchParams.get("branchId") || "";
+      const path = urlBranch ? `/orders/live?branchId=${encodeURIComponent(urlBranch)}` : "/orders/live";
+      const r=await adminApi<{orders:AdminLiveOrder[]}>(path);
+      setOrders(Array.isArray(r.orders) ? r.orders : []); setError("");
+    } catch(e) { setError(e instanceof Error?e.message:"Could not load live orders"); }
+  },[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);const t=setInterval(()=>void load(),4000);return()=>{clearTimeout(initial);clearInterval(t);};},[load]);
 
   return <WorkspacePage eyebrow="REALTIME OPERATIONS" title="Live Orders" copy="Every order still in flight, updating automatically every few seconds. Place phone orders for call-in customers here too.">
