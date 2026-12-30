@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
-# Build a static export for the root of the admin hostname. CloudFront should proxy /api/* to the
-# Goocart backend so browser cookies stay same-origin.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 
-API_BACKUP=""
-cleanup() {
-  if [[ -n "${API_BACKUP}" && -d "${API_BACKUP}" && ! -e app/api ]]; then
-    mv "${API_BACKUP}" app/api
-  fi
-}
-trap cleanup EXIT
+# The production Admin host is static HTML behind Nginx. Nginx forwards /api
+# directly to goocart-backend, so Next's local catch-all proxy must not be part
+# of an `output: export` build. Next static export supports only static GET
+# handlers, while this local proxy also exposes POST/PUT/PATCH/DELETE.
+route='app/api/[...path]/route.ts'
+disabled='app/api/[...path]/route.ts.static-disabled'
 
-if [[ -d app/api ]]; then
-  API_BACKUP="$(mktemp -d)/api"
-  mv app/api "${API_BACKUP}"
+if [[ -f "$route" ]]; then
+  mv "$route" "$disabled"
+  restore() {
+    mv "$disabled" "$route"
+  }
+  trap restore EXIT
 fi
 
-rm -rf out .next
-STATIC_EXPORT=1 npm run build
-
-echo "Static export ready in ./out"
+export STATIC_EXPORT=1
+npx next build --webpack
