@@ -1341,6 +1341,7 @@ type PhoneMenuItem = { id:string; name:string; price:number; available:boolean; 
 type PhoneStoreProduct = { id:string; name:string; price:number; stock:number; vendorId?:string|null; vendorName?:string|null; unit?:string|null; imageUrl?:string|null };
 type PhonePartner = { id:string; name:string; phone:string|null; partnerOnline:boolean; partnerBusy:boolean; partnerApprovalStatus:string; status:string; workload?:PartnerWorkload|null; capacity?:PartnerCapacity|null };
 type PhoneRestaurant = { id:string; name:string; area:string; isOpen:boolean; status:string };
+type PhoneServiceFare = { service:string; baseFare:number; perKm:number; platformFee:number };
 
 function AdminOrdersPage({orders,ordersMeta,act,busy,setOrdersPage}:{orders:Order[];ordersMeta?:PageMeta;act:(x:Record<string,unknown>)=>Promise<boolean>;busy:boolean;setOrdersPage:(page:number)=>void}){
   const [showPlace,setShowPlace]=useState(false);
@@ -1379,6 +1380,7 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
   const [cart,setCart]=useState<{foodItemId:string;name:string;price:number;quantity:number}[]>([]);
   const [coupons,setCoupons]=useState<AdminCoupon[]>([]);
   const [couponCode,setCouponCode]=useState("");
+  const [serviceFares,setServiceFares]=useState<PhoneServiceFare[]>([]);
   const [partners,setPartners]=useState<PhonePartner[]>([]);
   const [fulfillmentMode,setFulfillmentMode]=useState<"VENDOR"|"RIDER">("VENDOR");
   const [partnerId,setPartnerId]=useState("");
@@ -1427,6 +1429,7 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
   useEffect(()=>{if(orderService==="Food"||orderService==="Bike Taxi"||orderService==="Parcel"){setStoreProducts([]);setStoreVendorId("");return;}const t=setTimeout(()=>void (async()=>{try{const r=await adminApi<{products:PhoneStoreProduct[]}>(`/products?service=${encodeURIComponent(orderService)}`);setStoreProducts(r.products.filter((p)=>p.stock>0));setCart([]);}catch(e){setError(e instanceof Error?e.message:"Could not load store products");setStoreProducts([]);}})(),0);return()=>clearTimeout(t);},[orderService]);
 
   useEffect(()=>{const t=setTimeout(()=>void (async()=>{try{const r=await adminApi<{coupons:AdminCoupon[]}>("/coupons");const serviceCoupons=(r.coupons??[]).filter((coupon)=>coupon.active&&(!coupon.service||coupon.service===orderService)&&(!restaurantId||!(coupon.targetRestaurantIds??[]).length||(coupon.targetRestaurantIds??[]).includes(restaurantId)));setCoupons(serviceCoupons);if(!serviceCoupons.some((coupon)=>coupon.code===couponCode))setCouponCode("");}catch{setCoupons([]);setCouponCode("");}})(),0);return()=>clearTimeout(t);},[orderService,restaurantId]);
+  useEffect(()=>{void adminApi<{pricing:PhoneServiceFare[]}>("/service-pricing").then((response)=>setServiceFares(response.pricing??[])).catch(()=>setServiceFares([]));},[]);
 
   const pickCustomer=async(c:PhoneCustomerHit)=>{
     setCustomerId(c.id);setCustomerName(c.name);setCustomerPhone(c.phone||"");setCustomerQuery("");setCustomerHits([]);
@@ -1456,6 +1459,9 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
   const partnerService: "FOOD"|"PARCEL"|"RIDE"=orderService==="Bike Taxi"?"RIDE":orderService==="Parcel"?"PARCEL":"FOOD";
   const availablePartners=partners.filter((p)=>partnerCanAccept(p,partnerService));
   const cartTotal=cart.reduce((s,x)=>s+x.price*x.quantity,0);
+  const selectedFare=serviceFares.find((fare)=>fare.service===orderService);
+  const routeDistanceKm=(()=>{const pLat=Number(pickupLatitude),pLng=Number(pickupLongitude),dLat=Number(dropLatitude),dLng=Number(dropLongitude);if(!Number.isFinite(pLat)||!Number.isFinite(pLng)||!Number.isFinite(dLat)||!Number.isFinite(dLng))return null;const rad=(value:number)=>value*Math.PI/180;const a=Math.sin(rad(dLat-pLat)/2)**2+Math.cos(rad(pLat))*Math.cos(rad(dLat))*Math.sin(rad(dLng-pLng)/2)**2;return 6371*2*Math.atan2(Math.sqrt(a),Math.sqrt(Math.max(0,1-a)));})();
+  const routeEstimate=selectedFare&&routeDistanceKm!==null?Math.round(selectedFare.baseFare+selectedFare.perKm*routeDistanceKm+selectedFare.platformFee):null;
 
   const submit=async(e:React.FormEvent)=>{
     e.preventDefault();setBusy(true);setError("");setSuccess("");
@@ -1529,8 +1535,10 @@ function AdminPlaceOrder({onPlaced}:{onPlaced:()=>void}){
 
     <div className="catalog-level">
       <div className="catalog-level-head"><h2>3. Service and items</h2><small>Choose the order type first</small></div>
-      <label>Order service<select value={orderService} onChange={(e)=>{setOrderService(e.target.value as Service);setCart([]);setRestaurantId("");}}>{allServices.map((service)=><option key={service} value={service}>{service}</option>)}</select></label>
-      {orderService!=="Food"&&(orderService==="Bike Taxi"||orderService==="Parcel")&&<div className="service-route-grid"><label>Pickup address<input required value={pickup} onChange={(e)=>setPickup(e.target.value)}/></label><label>Drop address<input required value={drop} onChange={(e)=>setDrop(e.target.value)}/></label><label>Pickup latitude<input required value={pickupLatitude} onChange={(e)=>setPickupLatitude(e.target.value)}/></label><label>Pickup longitude<input required value={pickupLongitude} onChange={(e)=>setPickupLongitude(e.target.value)}/></label><label>Drop latitude<input required value={dropLatitude} onChange={(e)=>setDropLatitude(e.target.value)}/></label><label>Drop longitude<input required value={dropLongitude} onChange={(e)=>setDropLongitude(e.target.value)}/></label>{orderService==="Parcel"&&<label>Package type<select value={packageType} onChange={(e)=>setPackageType(e.target.value)}><option>Small Package</option><option>Medium Package</option><option>Large Package</option></select></label>}</div>}
+      <div className="phone-service-grid" role="group" aria-label="Order service">
+        {allServices.map((service)=><button key={service} type="button" className={orderService===service?"phone-service-card active":"phone-service-card"} onClick={()=>{setOrderService(service);setCart([]);setRestaurantId("");setCouponCode("");}}><b>{service==="Bike Taxi"?"🏍️":service==="Parcel"?"📦":service==="Food"?"🍔":"🛒"}</b><span>{service}</span><small>{service==="Bike Taxi"?"Book a ride":service==="Parcel"?"Send a package":"Order items"}</small></button>)}
+      </div>
+      {orderService!=="Food"&&(orderService==="Bike Taxi"||orderService==="Parcel")&&<div className="service-route-card"><div className="catalog-level-head"><h3>{orderService==="Bike Taxi"?"Ride details":"Parcel details"}</h3><small>{orderService==="Bike Taxi"?"Pickup → drop → fare → rider":"Pickup → drop → package → rider"}</small></div><div className="service-route-grid"><label>Pickup address<input required value={pickup} onChange={(e)=>setPickup(e.target.value)} placeholder="Where should the partner collect?"/></label><label>Drop address<input required value={drop} onChange={(e)=>setDrop(e.target.value)} placeholder="Where should the partner deliver?"/></label><label>Pickup latitude<input required value={pickupLatitude} onChange={(e)=>setPickupLatitude(e.target.value)} placeholder="GPS latitude"/></label><label>Pickup longitude<input required value={pickupLongitude} onChange={(e)=>setPickupLongitude(e.target.value)} placeholder="GPS longitude"/></label><label>Drop latitude<input required value={dropLatitude} onChange={(e)=>setDropLatitude(e.target.value)} placeholder="GPS latitude"/></label><label>Drop longitude<input required value={dropLongitude} onChange={(e)=>setDropLongitude(e.target.value)} placeholder="GPS longitude"/></label>{orderService==="Parcel"&&<label>Package size<select value={packageType} onChange={(e)=>setPackageType(e.target.value)}><option>Small Package</option><option>Medium Package</option><option>Large Package</option></select></label>}</div>{routeEstimate!==null&&<p className="success-note">Estimated fare: {money(routeEstimate)} · {routeDistanceKm?.toFixed(1)} km. Final fare is calculated by the backend.</p>}</div>}
       {orderService!=="Food"&&orderService!=="Bike Taxi"&&orderService!=="Parcel"&&<><label>Store<select value={storeVendorId} onChange={(e)=>{setStoreVendorId(e.target.value);setCart([]);}}><option value="">Select store</option>{[...new Map(storeProducts.map((p)=>[p.vendorId||"",p.vendorName||"Goocart Store"])).entries()].filter(([id])=>id).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>{storeVendorId&&<div className="catalog-chips">{storeProducts.filter((p)=>p.vendorId===storeVendorId).map((item)=><button key={item.id} type="button" className="catalog-chip" onClick={()=>setCart((prev)=>{const existing=prev.find((x)=>x.foodItemId===item.id);return existing?prev.map((x)=>x.foodItemId===item.id?{...x,quantity:x.quantity+1}:x):[...prev,{foodItemId:item.id,name:item.name,price:item.price,quantity:1}];})}>{item.name} · {money(item.price)}</button>)}</div>}</>}
       {orderService==="Food"&&<>
       <label>Restaurant / vendor
