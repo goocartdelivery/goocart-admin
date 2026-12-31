@@ -181,7 +181,7 @@ function AuthGate({onAuthenticated}:{onAuthenticated:()=>void}){
     {!isSignup&&<div className="auth-role-picker"><div className="auth-role-heading"><b>Choose your workspace</b><small>{selectedRole[2]}</small></div><div className="auth-role-grid">{roles.map((item)=><button type="button" key={item[0]} className={role===item[0]?"selected":""} onClick={()=>{setRole(item[0]);setError("");}}><span>{item[1][0]}</span><b>{item[1]}</b><small>{item[2]}</small></button>)}</div></div>}
     <form className="auth-form" onSubmit={(e)=>void submitPassword(e)}>
       {isSignup&&<label>Full name<input required minLength={2} value={name} onChange={(e)=>setName(e.target.value)} placeholder="Your name" autoComplete="name"/></label>}
-      <label>Work email<input required type="email" value={email} onChange={(e)=>setEmail(e.target.value)} placeholder="you@company.com" autoComplete="email"/></label>
+      <label>{isSignup ? "Work email" : "Work email or username"}<input required type={isSignup ? "email" : "text"} value={email} onChange={(e)=>setEmail(e.target.value)} placeholder={isSignup ? "you@company.com" : "you@company.com or username"} autoComplete={isSignup ? "email" : "username"}/></label>
       <PasswordField label="Password" value={password} onChange={setPassword}/>
       {error&&<p className="auth-error">{error}</p>}
       <button className="primary auth-submit" disabled={busy}>{busy?"Checking access…":isSignup?"Create account":`Continue as ${selectedRole[1]}`}</button>
@@ -1611,7 +1611,9 @@ function AdminLiveOrders(){
   const [error,setError]=useState("");
   const [expanded,setExpanded]=useState<string|null>(null);
   const [showPlace,setShowPlace]=useState(false);
+  const requestSequence=useRef(0);
   const load=useCallback(async()=>{
+    const sequence=++requestSequence.current;
     try {
       // Include the visible working branch explicitly. This protects the
       // operational screen when a browser has a stale scope cache or when a
@@ -1619,8 +1621,8 @@ function AdminLiveOrders(){
       const urlBranch = typeof window === "undefined" ? "" : new URL(window.location.href).searchParams.get("branchId") || "";
       const path = urlBranch ? `/orders/live?branchId=${encodeURIComponent(urlBranch)}` : "/orders/live";
       const r=await adminApi<{orders:AdminLiveOrder[]}>(path);
-      setOrders(Array.isArray(r.orders) ? r.orders : []); setError("");
-    } catch(e) { setError(e instanceof Error?e.message:"Could not load live orders"); }
+      if(sequence===requestSequence.current){setOrders(Array.isArray(r.orders) ? r.orders : []); setError("");}
+    } catch(e) { if(sequence===requestSequence.current)setError(e instanceof Error?e.message:"Could not load live orders"); }
   },[]);
   useEffect(()=>{const initial=setTimeout(()=>void load(),0);const t=setInterval(()=>void load(),4000);return()=>{clearTimeout(initial);clearInterval(t);};},[load]);
 
@@ -1654,8 +1656,9 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
   const [partners,setPartners]=useState<PhonePartner[]>([]);
   const [partnersLoaded,setPartnersLoaded]=useState(false);
   const [assignId,setAssignId]=useState("");
-  const reload=useCallback(()=>{adminApi<{order:AdminOrderDetailOrder;events:AdminOrderEvent[];tracking:{latitude:number;longitude:number;updatedAt:string;partnerPhone:string|null}|null}>(`/orders/${orderId}/detail`).then(setDetail).catch((e)=>setError(e instanceof Error?e.message:"Could not load this order"));},[orderId]);
-  useEffect(()=>{let cancelled=false;reload();adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch((e)=>{if(!cancelled)setError(e instanceof Error?e.message:"Could not load delivery partners");}).finally(()=>{if(!cancelled)setPartnersLoaded(true);});return()=>{cancelled=true;};},[reload]);
+  const detailRequestSequence=useRef(0);
+  const reload=useCallback(async()=>{const sequence=++detailRequestSequence.current;try{const latest=await adminApi<{order:AdminOrderDetailOrder;events:AdminOrderEvent[];tracking:{latitude:number;longitude:number;updatedAt:string;partnerPhone:string|null}|null}>(`/orders/${orderId}/detail`);if(sequence===detailRequestSequence.current)setDetail(latest);}catch(e){if(sequence===detailRequestSequence.current)setError(e instanceof Error?e.message:"Could not load this order");}},[orderId]);
+  useEffect(()=>{let cancelled=false;void reload();const refreshTimer=setInterval(()=>void reload(),4000);adminApi<{partners:PhonePartner[]}>("/partners").then((r)=>{if(!cancelled)setPartners(r.partners);}).catch((e)=>{if(!cancelled)setError(e instanceof Error?e.message:"Could not load delivery partners");}).finally(()=>{if(!cancelled)setPartnersLoaded(true);});return()=>{cancelled=true;clearInterval(refreshTimer);detailRequestSequence.current++;};},[reload]);
   const reassign=async()=>{setBusy(true);try{await adminApi(`/orders/${orderId}/reassign-partner`,{method:"POST"});reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not reassign");}finally{setBusy(false);}};
   const assign=async()=>{if(!assignId)return;setBusy(true);try{await adminApi(`/orders/${orderId}/assign-partner`,{method:"POST",body:JSON.stringify({partnerId:assignId})});setAssignId("");reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not assign partner");}finally{setBusy(false);}};
   const transition=async(to:string)=>{setBusy(true);setError("");try{const response=await fetch(adminScopedPath("/api/goocart"),{method:"POST",headers:adminScopeHeaders({"content-type":"application/json"}),body:JSON.stringify({action:"order.transition",id:orderId,to})});const result=await response.json() as ApiResult;if(!result.success)throw new Error(result.error?.message||"Could not update order");await reload();onChanged?.();}catch(e){setError(e instanceof Error?e.message:"Could not update order");}finally{setBusy(false);}};
@@ -1665,7 +1668,8 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
   if(!detail)return <div className="order-detail"><p className="muted-note">Loading order detail…</p></div>;
   const addr=detail.order.deliveryAddress;
   const available=partners.filter((p)=>partnerCanAccept(p,"FOOD"));
-  const canAssign=detail.order.status==="READY_FOR_PICKUP"&&!detail.order.deliveryPartner;
+  const assignmentNeedsRepair=detail.order.status==="DELIVERY_PARTNER_ASSIGNED"&&!detail.order.deliveryPartner;
+  const canAssign=!detail.order.deliveryPartner&&(detail.order.status==="READY_FOR_PICKUP"||assignmentNeedsRepair);
   const next=nextAdminOrderAction({id:orderId,reference:"",service:"Food",vendor:"",vendor_id:"",customer:"",customer_id:"",partner:null,partner_id:null,status:detail.order.status,total:0,details:{},created_at:"",updated_at:""});
   return <div className="order-detail">
     {error&&<p className="auth-error">{error}</p>}
@@ -1692,9 +1696,10 @@ function AdminOrderDetail({orderId,onChanged}:{orderId:string;onChanged?:()=>voi
           <button className="primary" style={{marginTop:8}} disabled={busy||!assignId} onClick={()=>void assign()}>Assign rider</button>
           {partnersLoaded&&!available.length&&<p className="muted-note">No eligible riders found. A rider must be active, approved, online, and not busy with another delivery.</p>}
         </div>}
+        {assignmentNeedsRepair&&<p className="auth-error">This order is marked assigned, but no rider is linked. Select an eligible rider below or notify nearby partners to repair the assignment.</p>}
         {!detail.order.deliveryPartner&&!canAssign&&<p className="muted-note">Rider assignment is available after the restaurant marks the order ready for pickup. Current order status: {label(detail.order.status)}.</p>}
         <div className="team-member-actions">
-          {(detail.order.deliveryPartner||detail.order.status==="READY_FOR_PICKUP")&&<button className="secondary" disabled={busy} onClick={()=>void reassign()}>{detail.order.deliveryPartner?"Reassign delivery partner":"Notify nearby partners"}</button>}
+          {(detail.order.deliveryPartner||detail.order.status==="READY_FOR_PICKUP"||assignmentNeedsRepair)&&<button className="secondary" disabled={busy} onClick={()=>void reassign()}>{detail.order.deliveryPartner?"Reassign delivery partner":"Notify nearby partners"}</button>}
           <button className="secondary danger-text" disabled={busy} onClick={()=>void cancelOrder()}>Cancel order</button>
         </div>
       </div>
