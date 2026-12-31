@@ -556,10 +556,20 @@ export function CouponsStudio() {
                         ))}
                       </select>
                     </label>
-                    {form.type !== "FREE_DELIVERY" && form.type !== "FREE_SUBSCRIPTION" && (
+                    {form.type !== "FREE_DELIVERY" && (
                       <label>
-                        {form.type === "PERCENT" ? "Percent" : form.type === "FIXED_FARE" ? "Fare (₹)" : "Amount (₹)"}
-                        <input required type="number" min="1" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
+                        {form.type === "FREE_SUBSCRIPTION" ? "Discount (%)" : form.type === "PERCENT" ? "Percent" : form.type === "FIXED_FARE" ? "Fare (₹)" : "Amount (₹)"}
+                        <input
+                          required={form.type !== "FREE_SUBSCRIPTION"}
+                          type="number"
+                          min={form.type === "FREE_SUBSCRIPTION" ? 100 : 1}
+                          max={form.type === "FREE_SUBSCRIPTION" ? 100 : undefined}
+                          value={form.type === "FREE_SUBSCRIPTION" ? "100" : form.value}
+                          readOnly={form.type === "FREE_SUBSCRIPTION"}
+                          disabled={form.type === "FREE_SUBSCRIPTION"}
+                          onChange={(e) => setForm({ ...form, value: e.target.value })}
+                        />
+                        {form.type === "FREE_SUBSCRIPTION" && <small>Fresh365 free subscription is always a 100% discount.</small>}
                       </label>
                     )}
                     {form.type === "PERCENT" && (
