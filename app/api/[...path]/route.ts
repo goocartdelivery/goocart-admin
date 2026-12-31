@@ -17,7 +17,9 @@ export const dynamic = "force-static";
 // Nginx forwards production /api requests directly to the backend, so no API
 // paths need to be prerendered into the Admin site.
 export function generateStaticParams(): Array<{ path: string[] }> {
-  return [];
+  // A placeholder keeps Next's static exporter satisfied. Production Nginx
+  // forwards real /api requests to the backend instead of using this file.
+  return [{ path: ["__static_placeholder__"] }];
 }
 
 // Production backend. Local development can still override this with
