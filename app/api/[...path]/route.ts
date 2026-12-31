@@ -9,9 +9,9 @@
 // Set GOOCART_API_URL to the deployed API origin in production.
 
 // The production Admin host is exported as static files and Nginx forwards
-// /api to the backend. Mark this handler static-build compatible so Next can
-// collect the export; the handler remains available for local/dynamic runs.
-export const dynamic = "force-dynamic";
+// /api to the backend. `force-static` lets the static export complete; when
+// the app runs with `next dev`, the handler still forwards request bodies.
+export const dynamic = "force-static";
 
 // Production backend. Local development can still override this with
 // GOOCART_API_URL=http://localhost:3001 in .env.local.
