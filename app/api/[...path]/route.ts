@@ -11,7 +11,7 @@
 // The production Admin host is exported as static files and Nginx forwards
 // /api to the backend. Mark this handler static-build compatible so Next can
 // collect the export; the handler remains available for local/dynamic runs.
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
 // Production backend. Local development can still override this with
 // GOOCART_API_URL=http://localhost:3001 in .env.local.
@@ -48,12 +48,12 @@ async function forward(request: Request, method: string): Promise<Response> {
   }
 
   const hasBody = method !== "GET" && method !== "HEAD";
-  const contentType = request.headers.get("content-type") ?? "";
-  // Multipart (banner S3 upload) must keep the binary body + boundary; JSON
-  // can stay as text. Converting FormData to text breaks multer.
+  // Forward the raw bytes for every request body. Reading JSON with
+  // request.text() in local Turbopack can produce an empty body when the
+  // handler is reached through the dynamic catch-all route.
   let body: BodyInit | undefined;
   if (hasBody) {
-    body = contentType.includes("multipart/form-data") ? await request.arrayBuffer() : await request.text();
+    body = await request.arrayBuffer();
   }
 
   try {
