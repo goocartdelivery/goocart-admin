@@ -35,7 +35,7 @@ function apiBase(): string {
   return value;
 }
 
-async function forward(request: Request): Promise<Response> {
+async function forward(request: Request, method: string): Promise<Response> {
   const incoming = new URL(request.url);
   const target = `${apiBase()}${incoming.pathname}${incoming.search}`;
 
@@ -47,7 +47,7 @@ async function forward(request: Request): Promise<Response> {
     if (value) headers.set(name, value);
   }
 
-  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const hasBody = method !== "GET" && method !== "HEAD";
   const contentType = request.headers.get("content-type") ?? "";
   // Multipart (banner S3 upload) must keep the binary body + boundary; JSON
   // can stay as text. Converting FormData to text breaks multer.
@@ -58,7 +58,7 @@ async function forward(request: Request): Promise<Response> {
 
   try {
     const upstream = await fetch(target, {
-      method: request.method,
+      method,
       headers,
       body,
     });
@@ -82,8 +82,10 @@ async function forward(request: Request): Promise<Response> {
   }
 }
 
-export const GET = forward;
-export const POST = forward;
-export const PUT = forward;
-export const PATCH = forward;
-export const DELETE = forward;
+// Use explicit wrappers so Next invokes the Request handler with the correct
+// receiver in local Turbopack development as well as in production builds.
+export const GET = (request: Request) => forward(request, "GET");
+export const POST = (request: Request) => forward(request, "POST");
+export const PUT = (request: Request) => forward(request, "PUT");
+export const PATCH = (request: Request) => forward(request, "PATCH");
+export const DELETE = (request: Request) => forward(request, "DELETE");
