@@ -13,6 +13,13 @@
 // the app runs with `next dev`, the handler still forwards request bodies.
 export const dynamic = "force-static";
 
+// Required by Next.js when this catch-all route is present in a static export.
+// Nginx forwards production /api requests directly to the backend, so no API
+// paths need to be prerendered into the Admin site.
+export function generateStaticParams(): Array<{ path: string[] }> {
+  return [];
+}
+
 // Production backend. Local development can still override this with
 // GOOCART_API_URL=http://localhost:3001 in .env.local.
 const DEFAULT_API = "https://api.goocartindia.com";
