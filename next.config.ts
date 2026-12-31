@@ -19,7 +19,10 @@ const nextConfig: NextConfig = {
   // CI and Windows QA can use an isolated directory when another Next
   // process still owns files in the default .next directory.
   distDir: buildDirectory,
-  trailingSlash: true,
+  // Static hosting keeps directory-style URLs, but API POSTs in local
+  // development must not be redirected from /api/... to /api/.../ because
+  // that can cause the browser to resend the request body incorrectly.
+  trailingSlash: process.env.NODE_ENV === "development" ? false : true,
 };
 
 export default nextConfig;
