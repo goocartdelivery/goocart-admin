@@ -490,7 +490,7 @@ export function CouponsStudio() {
               <p>Pick a service, choose amount off or free items, then set who qualifies.</p>
             </div>
           ) : (
-            <form onSubmit={(e) => void submit(e)} className="coupons-studio-form">
+            <form onSubmit={(e) => void submit(e)} onChange={() => { if (error) setError(""); }} className="coupons-studio-form">
               <div className="coupons-studio-section">
                 <h3>1 · Basics</h3>
                 <div className="coupons-studio-grid">
@@ -619,7 +619,7 @@ export function CouponsStudio() {
                         setForm({
                           ...form,
                           targetCustomerPhones: e.target.value
-                            .split(/[\n,]+/)
+                            .split(/\\n|[\n,]+/)
                             .map((phone) => phone.trim())
                             .filter(Boolean),
                         })
