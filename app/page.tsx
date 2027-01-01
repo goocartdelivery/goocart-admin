@@ -59,7 +59,7 @@ function imageSource(value:unknown){const source=findImageValue(value);if(!sourc
 function DatabaseImage({value,alt="",className,fallback=""}:{value:unknown;alt?:string;className?:string;fallback?:string}){const [failed,setFailed]=useState(false);const src=imageSource(value);if(!src||failed)return fallback?<i>{fallback}</i>:<div className={`${className??""} image-upload-empty`}>No image</div>;return <Image src={src} alt={alt} width={640} height={480} unoptimized className={className} onError={()=>setFailed(true)}/>;}
 const money = (value:number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 const label = (value:string) => value.replaceAll("_"," ").toLowerCase().replace(/\b\w/g,(x)=>x.toUpperCase());
-const terminalStatuses=["DELIVERED","COMPLETED","CANCELLED_BY_ADMIN","VENDOR_REJECTED"];
+const terminalStatuses=["DELIVERED","COMPLETED","CANCELLED_BY_ADMIN","CANCELLED_BY_CUSTOMER","AUTO_CANCELLED","EXPIRED","VENDOR_REJECTED","CANCELLED"];
 type CatalogProduct = { id:string; service:Service; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; basePrice?:number; mrp:number|null; unit:string|null; variants?:{key:string;name:string;unit?:string;price:number}[]; category:string; prescriptionRequired:boolean; stock:number; rating:number; ratingCount?:number; reviewCount?:number; eta:string; tenantId?:string|null; branchId?:string|null };
 
 function detail(order:Order,key:string,fallback="—"){const value=order.details[key];return typeof value==="string"||typeof value==="number"?String(value):fallback;}
