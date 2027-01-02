@@ -55,7 +55,7 @@ type CatalogCategoryRow={id:string;service?:Service;key:string;label:string;imag
 function catalogServiceName(category:CatalogCategoryRow):Service{return (category.label?.trim()||category.key) as Service;}
 const API_IMAGE_ORIGIN="https://api.goocartindia.com";
 function findImageValue(value:unknown,depth=0):string{if(depth>5||value==null)return "";if(typeof value==="string")return value.trim();if(Array.isArray(value)){for(const item of value){const result=findImageValue(item,depth+1);if(result)return result;}return "";}if(typeof value!=="object")return "";const record=value as Record<string,unknown>;for(const key of ["url","src","secure_url","secureUrl","publicUrl","imageUrl","image_url","image","icon","photo","images","thumbnail","path"]){const result=findImageValue(record[key],depth+1);if(result)return result;}return "";}
-function imageSource(value:unknown){const source=findImageValue(value);if(!source)return "";if(/^data:image\//i.test(source)||/^blob:/i.test(source))return source;if(/^https?:\/\//i.test(source))return source;if(source.startsWith("//"))return `https:${source}`;if(/^[a-z][a-z\d+.-]*:/i.test(source))return "";return new URL(source.replace(/^\.\/?/,"").replace(/^\/+/,""),`${API_IMAGE_ORIGIN}/`).toString();}
+function imageSource(value:unknown){const source=findImageValue(value);if(!source)return "";if(/^data:image\//i.test(source)||/^blob:/i.test(source))return source;if(/^https?:\/\//i.test(source))return source;if(source.startsWith("//"))return `https:${source}`;if(/^[a-z][a-z\d+.-]*:/i.test(source))return "";const clean=source.replace(/^\.\/?/,"").replace(/^\/+/,"");const legacy=clean.match(/^(?:api\/v1\/)?(?:content|commerce)\/assets\/(.+)$/i);if(legacy)return `${API_IMAGE_ORIGIN}/api/v1/commerce/assets/${encodeURIComponent(legacy[1])}`;if(/^[^/]+\.(?:avif|gif|jpe?g|png|webp)$/i.test(clean))return `${API_IMAGE_ORIGIN}/api/v1/commerce/assets/${encodeURIComponent(clean)}`;return new URL(clean,`${API_IMAGE_ORIGIN}/`).toString();}
 function DatabaseImage({value,alt="",className,fallback=""}:{value:unknown;alt?:string;className?:string;fallback?:string}){const [failed,setFailed]=useState(false);const src=imageSource(value);if(!src||failed)return fallback?<i>{fallback}</i>:<div className={`${className??""} image-upload-empty`}>No image</div>;return <Image src={src} alt={alt} width={640} height={480} unoptimized className={className} onError={()=>setFailed(true)}/>;}
 const money = (value:number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 const label = (value:string) => value.replaceAll("_"," ").toLowerCase().replace(/\b\w/g,(x)=>x.toUpperCase());
@@ -85,22 +85,24 @@ async function uploadCatalogImage(file:File):Promise<string>{const body=new Form
 function ImageUploadField({label:fieldLabel,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [preview,setPreview]=useState("");
   const pick=async(e:React.ChangeEvent<HTMLInputElement>)=>{
     const file=e.target.files?.[0];
     e.target.value="";
     if(!file)return;
     setBusy(true);setError("");
-    try{if(!/^image\/(jpeg|png|webp)$/i.test(file.type))throw new Error("Use a JPEG, PNG, or WebP image.");if(file.size>5*1024*1024)throw new Error("Image must be 5 MB or smaller.");onChange(await uploadCatalogImage(file));}
-    catch(err){setError(err instanceof Error?err.message:"Could not upload this image.");}
+    const localPreview=URL.createObjectURL(file);setPreview(localPreview);
+    try{if(!/^image\/(jpeg|png|webp)$/i.test(file.type))throw new Error("Use a JPEG, PNG, or WebP image.");if(file.size>5*1024*1024)throw new Error("Image must be 5 MB or smaller.");const uploaded=await uploadCatalogImage(file);onChange(uploaded);setPreview("");URL.revokeObjectURL(localPreview);}
+    catch(err){setError(err instanceof Error?err.message:"Could not upload this image. Check S3 storage configuration and try again.");}
     finally{setBusy(false);}
   };
   return <label>{fieldLabel}<div className="image-upload-field">
-    {value?<DatabaseImage value={value} className="image-upload-preview" fallback="No image"/>:<div className="image-upload-preview image-upload-empty">No image</div>}
+    {value||preview?<DatabaseImage value={value||preview} className="image-upload-preview" fallback="No image"/>:<div className="image-upload-preview image-upload-empty">No image</div>}
     <div className="image-upload-controls">
       <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e)=>void pick(e)} disabled={busy}/>
-      {value&&<button type="button" className="secondary" onClick={()=>onChange("")}>Remove</button>}
+      {(value||preview)&&<button type="button" className="secondary" onClick={()=>{onChange("");setPreview("");}}>Remove</button>}
     </div>
-  </div>{busy&&<small className="muted-note">Uploading image…</small>}{error&&<p className="auth-error">{error}</p>}</label>;
+  </div>{busy&&<small className="muted-note">Uploading image… keep this form open until upload completes.</small>}{error&&<p className="auth-error">{error}</p>}</label>;
 }
 
 function CoordinateFields({latitude,longitude,onChange,copy="Use the map pin or capture this device's current location."}:{latitude:string;longitude:string;onChange:(latitude:string,longitude:string)=>void;copy?:string}){
